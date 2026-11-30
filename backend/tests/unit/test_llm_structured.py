@@ -279,3 +279,40 @@ def test_analysis_caps_apply():
     assert defs["TeamNeeds"]["properties"]["need"]["maxItems"] == 5
     assert "profile_brief" not in js["properties"]  # 서버가 정하는 값은 모델에 묻지 않는다
     assert set(defs["Fit"]["properties"]) == {"score", "verdict", "reasoning"}
+
+
+# ---------- 한국어 아닌 글자 (2026-11-30, app/llm/lang.py) ----------
+
+
+async def test_foreign_chars_are_rewritten_once():
+    llm = FakeLLM()
+    llm.queue(
+        "suggest_keywords",
+        '{"keywords": ["협상 결과에 따라另行 결정"]}',
+        '{"keywords": ["협상 결과에 따라 별도 결정"]}',
+    )
+    out = await generate(llm, "suggest_keywords", MSGS, KeywordSuggestion)
+    assert out.keywords == ["협상 결과에 따라 별도 결정"]
+    assert llm.calls["suggest_keywords"] == 2
+    retry = llm.payloads[-1][1]
+    assert retry[-2]["role"] == "assistant"
+    assert "한국어" in retry[-1]["content"] and "另行" in retry[-1]["content"]
+
+
+async def test_foreign_chars_left_after_retry_are_removed():
+    llm = FakeLLM()
+    llm.queue(
+        "suggest_keywords", '{"keywords": ["따라另行 결정"]}', '{"keywords": ["따라另行 결정"]}'
+    )
+    out = await generate(llm, "suggest_keywords", MSGS, KeywordSuggestion)
+    assert out.keywords == ["따라 결정"]
+    assert llm.calls["suggest_keywords"] == 2
+
+
+async def test_hanja_quoted_from_input_needs_no_retry():
+    llm = FakeLLM()
+    msgs = [{"role": "user", "content": "<file>수행사 株式會社 한빛</file>"}]
+    llm.queue("suggest_keywords", '{"keywords": ["株式會社 한빛"]}')
+    out = await generate(llm, "suggest_keywords", msgs, KeywordSuggestion)
+    assert out.keywords == ["株式會社 한빛"]
+    assert llm.calls["suggest_keywords"] == 1

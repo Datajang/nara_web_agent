@@ -34,6 +34,7 @@ from app.analysis.explain_check import (
 )
 from app.llm import usage
 from app.llm.base import LLMClient, Message, StreamUsage, TextDelta, ToolCall, ToolCalls
+from app.llm.lang import allowed_chars, strip_foreign
 from app.llm.prompts import fence, system_text
 from app.llm.structured import TASKS
 
@@ -299,6 +300,7 @@ async def run_turn(
 
     async def stream(final: bool, sink: Callable[[str], None]) -> tuple[str, list[ToolCall]]:
         flt = IdFilter(set(seen))
+        allowed = allowed_chars(messages)  # 질문·도구 결과에 있던 한자는 원문 표기
         raw: list[str] = []
         calls: list[ToolCall] = []
         got_usage = False
@@ -311,13 +313,13 @@ async def run_turn(
         ):
             if isinstance(ev, TextDelta):
                 raw.append(ev.text)
-                sink(flt.feed(ev.text))
+                sink(strip_foreign(flt.feed(ev.text), allowed))  # 한국어 아닌 글자(2026-11-30)
             elif isinstance(ev, ToolCalls):
                 calls = ev.calls
             elif isinstance(ev, StreamUsage):
                 got_usage = True
                 usage.record_llm(ev.prompt_tokens, ev.completion_tokens)
-        sink(flt.flush())
+        sink(strip_foreign(flt.flush(), allowed))
         if not got_usage:
             usage.record_llm(0, 0)
         removed.extend(r for r in flt.removed if r not in removed)

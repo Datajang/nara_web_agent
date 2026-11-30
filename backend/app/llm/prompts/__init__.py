@@ -20,6 +20,14 @@ _TAGS = re.compile(
 )
 
 
+# 모든 시스템 프롬프트 끝에 붙인다(2026-11-30 운영: Qwen3.5가 한국어 문장에 중국어를 섞음).
+# 그래도 섞이면 app/llm/lang.py가 다시 쓰게 하거나 지운다
+LANG_RULE = (
+    "- 모든 글은 한국어로 씁니다. 중국어·일본어 글자를 섞지 마세요. "
+    "원문에 적힌 한자 표기(회사명 등)만 그대로 옮깁니다."
+)
+
+
 @dataclass(frozen=True)
 class Prompt:
     system: str
@@ -31,7 +39,8 @@ def _load(path: Path) -> Prompt:
     m = re.match(r"\s*\[시스템\]\n(.*?)(?:\n\[사용자\]\n(.*))?\Z", raw, re.DOTALL)
     if m is None:
         raise ValueError(f"프롬프트 형식 오류: {path.name}")
-    return Prompt(system=m.group(1).strip(), user=(m.group(2) or "").strip())
+    system = f"{m.group(1).strip()}\n\n{LANG_RULE}"
+    return Prompt(system=system, user=(m.group(2) or "").strip())
 
 
 PROMPTS: dict[str, Prompt] = {p.stem: _load(p) for p in sorted(_DIR.glob("*.md"))}

@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.llm.prompts import PROMPTS, fence, render
+from app.llm.prompts import LANG_RULE, PROMPTS, fence, render, system_text
 from app.llm.versions import PROMPT_VERSION, prompt_version
 
 
@@ -30,7 +30,20 @@ def test_data_cannot_close_the_delimiter():
 
 
 def test_prompt_version_has_model_suffix():
-    assert prompt_version(PROMPT_VERSION, "q35-9b") == "v10+q35-9b"
+    assert prompt_version(PROMPT_VERSION, "q35-9b") == "v11+q35-9b"
+
+
+def test_every_system_prompt_ends_with_korean_only_rule():
+    """2026-11-30 운영: 요약에 '另行', 답변에 '充分的' — 모든 시스템 프롬프트 끝에 한국어 규칙."""
+    assert "한국어" in LANG_RULE and "중국어" in LANG_RULE
+    for name in PROMPTS:
+        values = {k: "x" for k in ("profile", "file_name", "kind", "i", "n", "chunk_text")}
+        try:
+            sys = render(name, **values)[0]["content"]
+        except KeyError:
+            continue  # 다른 자리 이름을 쓰는 프롬프트는 system_text로 확인
+        assert sys.rstrip().endswith(LANG_RULE), name
+    assert system_text("assistant", profile="x").rstrip().endswith(LANG_RULE)
 
 
 def test_analysis_uses_the_same_score_rubric_as_batch_scoring():

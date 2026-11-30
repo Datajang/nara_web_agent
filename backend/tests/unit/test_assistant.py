@@ -322,3 +322,12 @@ async def test_company_answer_spacing_before_units_is_tidied():
     _, result, events = await _company_turn("평균 1,208,634,929 원, 상대 678,086,857 원이에요.")
     assert _tokens(events).endswith("평균 1,208,634,929원, 상대 678,086,857원이에요.")
     assert result.warnings == []
+
+
+async def test_foreign_chars_never_reach_user():
+    """2026-11-25 운영: '充分的한 준비'. 입력에 없던 한자·가나는 스트림에서 지운다."""
+    llm = FakeLLM()
+    llm.script_chat(text_round("입찰에는 充分的한 준비가 필요해요.", size=2))
+    result, events = await _turn(llm, Tools())
+    assert _tokens(events) == "입찰에는 한 준비가 필요해요."
+    assert "充" not in result.content

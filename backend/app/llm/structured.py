@@ -14,6 +14,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.llm import usage
 from app.llm.base import LLMClient, LLMInvalidOutput, Message
+from app.llm.lang import allowed_chars, foreign, strip_foreign
 
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
@@ -180,13 +181,31 @@ async def generate(llm: LLMClient, task: str, messages: list[Message], schema: t
     spec = TASKS[task]
     js = model_schema(schema)
     msgs = list(messages)
+    allowed = allowed_chars(messages)
     for attempt in range(2):
         out = await llm.complete(
             task, msgs, json_schema=js, temperature=spec.temperature, max_tokens=spec.max_tokens
         )
         usage.record_llm(out.prompt_tokens, out.completion_tokens)
+        text = out.text
+        bad = foreign(text, allowed)
+        if bad:  # 한국어 아닌 글자(2026-11-30): 한 번 다시 쓰게 하고, 그래도 남으면 지운다
+            chars = "".join(bad[:20])
+            log.warning("llm.foreign_chars task=%s attempt=%d chars=%s", task, attempt + 1, chars)
+            if attempt == 0:
+                msgs = [
+                    *messages,
+                    {"role": "assistant", "content": text[:4000]},
+                    {
+                        "role": "user",
+                        "content": f"위 출력에 한국어가 아닌 글자({chars})가 섞였습니다. 같은 "
+                        "내용을 한국어로만 고쳐 쓰고, 스키마에 맞는 JSON만 다시 출력하세요.",
+                    },
+                ]
+                continue
+            text = strip_foreign(text, allowed)
         try:
-            return _parse(out.text, schema)
+            return _parse(text, schema)
         except (ValueError, ValidationError) as e:
             err = str(e)[:800]
             log.warning(

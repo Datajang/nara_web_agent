@@ -1,10 +1,11 @@
 """개찰 상태 수집 `status` (2026-11-26, docs/decisions/2026-11-26-opening-status-bulk.md).
 
-개찰결과 목록(`getOpengResultListInfoServc`)을 개찰일시(inqryDiv=3) 창으로 받아
-`bid_opening_status`에 덮어쓴다.
+개찰결과 목록(`getOpengResultListInfoServc`)을 입력일시(inqryDiv=1) 창으로 받아
+`bid_opening_status`에 덮어쓴다. 2026-11-30 전에는 개찰일시(inqryDiv=3)라 개찰 며칠 뒤 입력되는
+협상 공고 결과가 빠졌다(docs/decisions/2026-11-30-status-input-date.md).
 마감 공고 카드의 사유(유찰·개찰완료·재입찰)에 쓴다. 창·커버리지·한 페이지 분할은 낙찰 수집과 같다.
 
-- 증분: 어제·오늘(개찰 → 입력 지연 최대 약 24시간) + covered_to 이후 빈 구간.
+- 증분: 입력일시 어제·오늘 + covered_to 이후 빈 구간.
   공고 수집 10분 타이머 뒤
 - 백필: org_settings.backfill_years(기본 5)만큼 과거로(낙찰 타이머).
   단 공고 수집 시작보다 앞은 안 받는다

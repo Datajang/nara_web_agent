@@ -37,8 +37,10 @@ DATE_FIELD = {
     "prespec": "rgstDt",
     "awards": "rgstDt",
     "contracts": "rgstDt",
-    "status": "opengDt",  # 개찰결과 목록 기간 조회는 개찰일시(inqryDiv=3)
+    "status": "inptDt",  # 개찰결과 목록 기간 조회 inqryDiv=1은 입력일시(2026-11-30 확인)
 }
+# 개찰결과 목록 inqryDiv별 기간 필드: 1 입력일시, 3 개찰일시
+STATUS_DIV_FIELD = {"1": "inptDt", "3": "opengDt"}
 TITLE_FIELD = {
     "regular": "bidNtceNm",
     "prespec": "prdctClsfcNoNm",
@@ -284,7 +286,7 @@ class FakeG2B:
             return httpx.Response(404, text="unknown service")
         if op in LOOKUP_OPS:
             return self._lookup(LOOKUP_OPS[op], p)
-        by_period_status = op == STATUS_OP and p.get("inqryDiv") == "3"
+        by_period_status = op == STATUS_OP and p.get("inqryDiv") in STATUS_DIV_FIELD
         if (op == STATUS_OP and not by_period_status) or (
             op == AWARD_OP and p.get("inqryDiv") == "4"
         ):
@@ -318,10 +320,9 @@ class FakeG2B:
             )
         kw = p.get("bidNtceNm") or p.get("prdctClsfcNoNm")
         matched = []
+        field = STATUS_DIV_FIELD[p["inqryDiv"]] if source == "status" else DATE_FIELD[source]
         for it in self.items["opening_status" if source == "status" else source]:
-            dt = datetime.strptime(it[DATE_FIELD[source]][:16], "%Y-%m-%d %H:%M").replace(
-                tzinfo=KST
-            )
+            dt = datetime.strptime(it[field][:16], "%Y-%m-%d %H:%M").replace(tzinfo=KST)
             if bgn <= dt <= end and (not kw or kw in it[TITLE_FIELD[source]]):
                 matched.append(it)
         rows, page = int(p.get("numOfRows", "10")), int(p.get("pageNo", "1"))

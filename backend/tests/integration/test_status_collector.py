@@ -1,6 +1,8 @@
 """개찰 상태 수집 `status` (2026-11-26, specs/2026-11-26-closed-bid-reason-design.md).
 
-개찰결과 목록을 개찰일시(inqryDiv=3) 창으로 받아 bid_opening_status에 덮어쓴다.
+개찰결과 목록을 입력일시(inqryDiv=1) 창으로 받아 bid_opening_status에 덮어쓴다(2026-11-30, 전에는
+개찰일시라 개찰 며칠 뒤 입력되는 협상 공고 결과가 빠졌다 —
+docs/decisions/2026-11-30-status-input-date.md).
 """
 
 from datetime import timedelta
@@ -20,7 +22,9 @@ async def _rows(deps):
 
 
 def _st(no, st, hours_ago, **kw):
-    return status_item(no, st, opened_at=kst_str(NOW - timedelta(hours=hours_ago)), **kw)
+    """개찰 직후 입력된 행(개찰·입력 일시가 같음)."""
+    at = kst_str(NOW - timedelta(hours=hours_ago))
+    return status_item(no, st, opened_at=at, entered_at=at, **kw)
 
 
 async def test_incremental_takes_yesterday_and_today_and_overwrites(deps, fake_g2b):
@@ -35,7 +39,7 @@ async def test_incremental_takes_yesterday_and_today_and_overwrites(deps, fake_g
     rows = await _rows(deps)
     assert set(k[0] for k in rows) == {"R26BK00000001", "R26BK00000002"}
     assert rows[("R26BK00000001", "000", "0", "000")].status == "유찰"
-    assert all("inqryDiv=3" in str(r.url) for r in fake_g2b.requests)
+    assert all("inqryDiv=1" in str(r.url) for r in fake_g2b.requests)
     # 같은 키가 바뀌어 다시 오면 덮어쓴다(재입찰 → 개찰완료)
     fake_g2b.items["opening_status"][1]["progrsDivCdNm"] = "개찰완료"
     again = await status.incremental(deps)
@@ -47,6 +51,22 @@ async def test_incremental_takes_yesterday_and_today_and_overwrites(deps, fake_g
         )
         cov = await s.get(CollectorCoverage, "status")
     assert logged == fake_g2b.calls and cov is not None and cov.covered_to == NOW
+
+
+async def test_incremental_takes_result_entered_days_after_opening(deps, fake_g2b):
+    """협상 공고: 개찰 5일 뒤(2시간 전) 입력된 개찰완료도 증분이 받는다."""
+    fake_g2b.add(
+        "opening_status",
+        status_item(
+            "R26BK00000009",
+            "개찰완료",
+            opened_at=kst_str(NOW - timedelta(days=5)),
+            entered_at=kst_str(NOW - timedelta(hours=2)),
+        ),
+    )
+    r = await status.incremental(deps)
+    assert r.status == "ok", r.error
+    assert ("R26BK00000009", "000", "0", "000") in await _rows(deps)
 
 
 async def test_backfill_splits_a_day_over_one_page(deps, fake_g2b):

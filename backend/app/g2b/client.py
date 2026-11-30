@@ -68,8 +68,6 @@ LOOKUP_ENDPOINTS = {
 MAX_SPAN = timedelta(days=15)
 # 공고(v1.3)·낙찰·계약: 조회 시작일~종료일이 KST 날짜 7개를 넘으면 resultCode 07 (분 길이와 무관)
 SOURCE_MAX_DATES = {"regular": 7, "awards": 7, "contracts": 7, "status": 7}
-# 조회 구분: 기본 1(등록일시). 개찰 상태는 3(개찰일시)
-INQRY_DIV = {"status": "3"}
 # 창 완결성(§15.4): 창의 모든 행을 받아야 성공. 낙찰·계약은 페이지를 넘기면 순서가 흔들려
 # 행이 겹치고 다른 행이 빠지므로(2026-11-25 probe) 창을 시간으로 쪼개 한 페이지씩만 받는다.
 # 한 페이지 안에서 G2B가 건수보다 적게 주는 결함은 SHORTFALL_OK 이하만 허용하고 기록한다
@@ -284,7 +282,10 @@ class G2BClient:
         base, op, kw_param = ENDPOINTS[source]
         params: dict[str, str] = {
             "type": "json",
-            "inqryDiv": INQRY_DIV.get(source, "1"),
+            # 기간 조회는 모두 1(등록·입력일시). 개찰 상태를 3(개찰일시)으로 받으면 개찰 며칠 뒤
+            # 입력되는 협상 공고 결과가 창 밖이라 빠진다
+            # (docs/decisions/2026-11-30-status-input-date.md)
+            "inqryDiv": "1",
             "inqryBgnDt": start.astimezone(KST).strftime("%Y%m%d%H%M"),
             # 끝은 배타적: 마지막 분까지 포함하도록 1분 뺀다
             "inqryEndDt": (end - timedelta(minutes=1)).astimezone(KST).strftime("%Y%m%d%H%M"),

@@ -23,7 +23,8 @@ G2B 확인 `docs/decisions/2026-11-26-opening-status-bulk.md`. 코드 `backend/a
 `bid_opening_status`: 키 (공고번호·차수·분류·재입찰), 상태, 개찰·입력 일시, 참가 수, 결과 문구(200자), 1순위 업체.
 
 ## 수집 (`--source status`, 낙찰정보 서비스 키)
-- 개찰결과 목록 `getOpengResultListInfoServc`를 **개찰일시(inqryDiv=3)** 7일 창으로, 999행 넘으면 시간으로 나눠 한 페이지씩
+- 개찰결과 목록 `getOpengResultListInfoServc`를 **입력일시(inqryDiv=1)** 7일 창으로, 999행 넘으면 시간으로 나눠 한 페이지씩.
+  2026-11-30 전에는 개찰일시(3)라 개찰 며칠 뒤 입력되는 협상 공고가 빠졌다(`docs/decisions/2026-11-30-status-input-date.md`)
 - 증분: `nara-collector.service`(10분)에서 공고 증분 뒤 어제·오늘(`-`라 실패해도 공고 결과와 무관)
 - 백필: `nara-collector-awards.service`(04:30)에서 org_settings 연수만큼 과거로(공고 수집 시작보다 앞은 안 받음). 커버리지 `collector_coverage` source=status
 - 1분에 999행이 넘으면 그 1분만 페이지를 넘긴다(`docs/decisions/2026-11-25-status-minute-paging.md`)

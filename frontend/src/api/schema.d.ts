@@ -867,7 +867,7 @@ export interface paths {
         };
         /**
          * List Analyses
-         * @description scope=team이면 팀 프로필로 만든 팀원의 분석(§13 P6). 팀이 없으면 빈 목록.
+         * @description scope=team이면 팀 분석: 팀 프로필 분석 + 지금 팀원의 분석(§13 P6). 팀이 없으면 빈 목록.
          */
         get: operations["list_analyses_api_v1_analyses_get"];
         put?: never;

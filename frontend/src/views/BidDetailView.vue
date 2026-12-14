@@ -177,7 +177,7 @@ async function loadSaved(id: number) {
     // 기록이 지워졌으면 새로 분석하면 된다
   }
 }
-// 내 분석이 없으면 팀원이 팀 프로필로 만든 분석을 보여 준다 (§13 P6).
+// 내 분석이 없으면 팀원이 만든 분석을 보여 준다 (§13 P6, 개인 프로필 분석도 공유 2026-12-14).
 const fromTeam = ref(false)
 watch(
   [() => route.query.analysis, () => bid.value?.my_analysis_id, bidId, () => bid.value?.team_analysis_id],

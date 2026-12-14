@@ -20,6 +20,7 @@ from app.db.models import (
     Profile,
     SearchRun,
     SearchRunItem,
+    User,
     UserAnalysis,
 )
 from app.errors import ApiError
@@ -131,7 +132,7 @@ async def list_analyses(
 async def get_analysis(
     s: AsyncSession, user_id: int, analysis_id: int, team_id: int | None = None
 ) -> tuple[UserAnalysis, Analysis]:
-    """내 분석 기록. team_id를 주면 팀 프로필로 만든 팀원의 분석도 읽는다(§13 P6)."""
+    """내 분석 기록. team_id를 주면 팀 분석(_team_link)도 읽는다(§13 P6)."""
     mine = UserAnalysis.user_id == user_id
     who = mine | _team_link(team_id) if team_id is not None else mine
     row = (
@@ -149,14 +150,19 @@ async def get_analysis(
 
 
 def _team_link(team_id: int) -> ColumnElement[bool]:
-    """팀 프로필로 만든 분석 연결 (프로필이 팀 소유)."""
-    return UserAnalysis.profile_id.in_(select(Profile.id).where(Profile.team_id == team_id))
+    """팀 분석: 팀 프로필로 만든 분석 + 지금 팀원이 만든 분석(개인 프로필 포함).
+
+    개인 프로필 분석도 팀에 자동 공유한다(2026-12-14 사용자 결정). 기준은 현재 팀원이라
+    예전 분석도 보이고, 팀을 나가면 그 사람의 개인 프로필 분석은 팀에서 빠진다."""
+    team_profile = UserAnalysis.profile_id.in_(select(Profile.id).where(Profile.team_id == team_id))
+    member = UserAnalysis.user_id.in_(select(User.id).where(User.team_id == team_id))
+    return team_profile | member
 
 
 async def list_team_analyses(
     s: AsyncSession, team_id: int, limit: int, offset: int
 ) -> tuple[list[tuple[UserAnalysis, Analysis, Bid, str | None]], int]:
-    """팀 분석: 팀 프로필로 만든 분석. 여러 팀원이 같은 분석을 열었어도 한 번만(가장 최근)."""
+    """팀 분석(_team_link). 여러 팀원이 같은 분석을 열었어도 한 번만(가장 최근)."""
     latest = (
         select(UserAnalysis.analysis_id, func.max(UserAnalysis.id).label("ua_id"))
         .where(_team_link(team_id))

@@ -45,7 +45,7 @@ const runs = useQuery({
   queryFn: () => libraryApi.runs(undefined, 100),
   enabled: computed(() => tab.value === 'runs'),
 })
-// 내 분석 / 팀 분석(팀 프로필로 만든 팀원의 분석, §13 P6). 팀이 있을 때만 고를 수 있다.
+// 내 분석 / 팀 분석(팀 프로필 분석 + 지금 팀원의 분석, §13 P6·2026-12-14). 팀이 있을 때만 고를 수 있다.
 const scope = ref<'mine' | 'team'>('mine')
 const team = useQuery({
   queryKey: ['team'],

@@ -10,3 +10,5 @@
   번호 → 없으면 같은 사업명·수요기관. 0017. 설계 `docs/superpowers/specs/2026-12-14-prespec-notice-mail-design.md`,
   확인 `docs/decisions/2026-12-14-prespec-to-notice-link.md`, 요약 `docs/RESULT_MAIL.md` ④.
 - 로컬 Node 22.14는 프론트 테스트(jsdom→undici 8, Node 22.18+ 필요)가 안 돈다. 검사는 스크래치의 Node 22.24로 돌림.
+- 배포 rc27(2026-12-14, 사용자 요청으로 Claude 실행): 위 세 가지. /readyz 정상, `.prev`=rc26. 02:45 결과 메일 타이머
+  정상 종료(본공고 찾기 포함, 0017 표 사용 확인). 그 실행에서 새로 찾은 본공고 0건.

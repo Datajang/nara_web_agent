@@ -35,6 +35,7 @@ from app.db.models.shared import (
     CollectorCoverage,
     CollectorRun,
     FileText,
+    PrespecNoticeLink,
 )
 
 __all__ = [
@@ -51,6 +52,7 @@ __all__ = [
     "BidFile",
     "BidResultMail",
     "BidResultWatch",
+    "PrespecNoticeLink",
     "BidScore",
     "BidSummary",
     "Bookmark",

@@ -210,7 +210,7 @@ class BidResultMail(Base):
     __tablename__ = "bid_result_mails"
     __table_args__ = (
         UniqueConstraint("user_id", "bid_id", "stage"),
-        CheckConstraint("stage IN ('opened','final','renotice')", name="stage"),
+        CheckConstraint("stage IN ('opened','final','renotice','notice')", name="stage"),
         CheckConstraint("status IN ('pending','sent','failed','cancelled')", name="status"),
         Index("ix_bid_result_mails_pending", "id", postgresql_where=text("status = 'pending'")),
     )

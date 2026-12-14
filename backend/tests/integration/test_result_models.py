@@ -67,3 +67,32 @@ async def test_watch_stage_checked(db):
                 ),
                 {"b": bid},
             )
+
+
+async def test_prespec_notice_link_and_notice_stage(db):
+    """사전규격 → 본공고 연결(2026-12-14)은 사전규격마다 하나, 본공고 메일 단계는 'notice'."""
+    async with db.transaction() as s:
+        uid, bid = await _user_bid(s)
+        await s.execute(
+            text(
+                "INSERT INTO prespec_notice_links (prespec_bid_id, notice_bid_id, found_at)"
+                " VALUES (:b, :b, now())"
+            ),
+            {"b": bid},
+        )
+        await s.execute(
+            text("INSERT INTO bid_result_mails (user_id, bid_id, stage) VALUES (:u, :b, 'notice')"),
+            {"u": uid, "b": bid},
+        )
+    async with db.session() as s:
+        by_title = (await s.execute(text("SELECT by_title FROM prespec_notice_links"))).scalar_one()
+    assert by_title is False
+    with pytest.raises(IntegrityError):
+        async with db.transaction() as s:
+            await s.execute(
+                text(
+                    "INSERT INTO prespec_notice_links (prespec_bid_id, notice_bid_id, found_at)"
+                    " VALUES (:b, :b, now())"
+                ),
+                {"b": bid},
+            )

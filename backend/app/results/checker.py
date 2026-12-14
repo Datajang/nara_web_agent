@@ -33,7 +33,7 @@ from app.results.schedule import RENOTICE_DAYS
 from app.results.watch import plan_next
 
 log = logging.getLogger(__name__)
-Stage = Literal["opened", "final", "renotice"]
+Stage = Literal["opened", "final", "renotice", "notice"]  # notice: 사전규격의 본공고
 OPENED, FAILED = "개찰완료", "유찰"
 DEADLINE_S = 150.0  # 타이머 TimeoutStartSec(240) 안에 발송까지 끝나게
 _RENOTICE_MARK = re.compile(r"[(\[{<【〔「『]\s*재공고\s*[)\]}>】〕」』]")

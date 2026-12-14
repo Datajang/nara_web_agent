@@ -102,7 +102,7 @@ describe('북마크 결과 메일 팝업', () => {
 })
 
 describe('결과 메일 켜기·끄기', () => {
-  it('보관함에서 공고마다 결과 메일을 끈다(일반공고만 보인다)', async () => {
+  it('보관함에서 공고마다 결과 메일을 끈다, 사전규격은 본공고 알림 (2026-12-14)', async () => {
     const api = mockApi({
       'GET /api/v1/bookmarks': json({
         items: [
@@ -117,16 +117,24 @@ describe('결과 메일 켜기·끄기', () => {
         ],
       }),
       'PATCH /api/v1/bookmarks/b101': json({ ...WATCHING, notify_result: false }),
+      'PATCH /api/v1/bookmarks/b2': json({ notify_result: false, watching: false, opening_at: null }),
     })
     m = await mountAt('/library?tab=bookmarks')
     await settle()
     const toggles = m.wrapper.findAll('input[name="result-mail"]')
-    expect(toggles).toHaveLength(1)
+    expect(toggles).toHaveLength(2)
+    expect(toggles[0]!.element.closest('label')?.textContent).toContain(copy.resultMail.libraryToggle)
+    expect(toggles[1]!.element.closest('label')?.textContent).toContain(copy.resultMail.libraryToggleNotice)
+    expect(copy.resultMail.libraryToggleNotice).toBe('본공고 알림')
     await toggles[0]!.setValue(false)
     await settle()
     const call = api.calls.find((c) => c.method === 'PATCH')
     expect(call?.url).toBe('/api/v1/bookmarks/b101')
     expect(call?.body).toEqual({ notify_result: false })
+    await toggles[1]!.setValue(false)
+    await settle()
+    expect(api.calls.filter((c) => c.method === 'PATCH').map((c) => c.url)).toContain('/api/v1/bookmarks/b2')
+    expect(document.body.textContent).toContain(copy.resultMail.noticeTurnedOff)
   })
 
   it('계정 설정의 전체 스위치는 내 정보에 저장한다', async () => {

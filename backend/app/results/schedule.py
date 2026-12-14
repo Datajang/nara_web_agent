@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 WATCH_MAX_AGE = timedelta(days=7)  # 개찰이 이보다 오래 지난 공고는 감시를 새로 만들지 않는다
 GIVE_UP = timedelta(days=60)
 RENOTICE_DAYS = 30  # 유찰 뒤 재공고를 DB에서 찾는 기간
+NOTICE_DAYS = 90  # 북마크한 사전규격의 본공고를 DB에서 찾는 기간(사전규격 등록부터, 2026-12-14)
 Steps = tuple[tuple[timedelta, timedelta], ...]  # (이 나이 전까지, 이 간격)
 _WAITING_STEPS: Steps = ((timedelta(days=7), timedelta(minutes=5)),)
 _EVAL_STEPS: Steps = ((timedelta(hours=24), timedelta(minutes=5)),)

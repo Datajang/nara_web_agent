@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from app.results.mail import AwardLine, RankRow, ResultView, render
+from datetime import UTC, datetime
+
+from app.results.mail import (
+    AwardLine,
+    NoticeView,
+    RankRow,
+    ResultView,
+    render,
+    render_notice,
+)
 
 ORIGIN = "https://nara.example"
 SERVICE = "나라장터 도우미"
@@ -133,3 +142,45 @@ def test_awarded_mail_lists_every_class_winner():
 def test_awarded_mail_without_award_row():
     mail = render(_view(kind="awarded"), "a@corp.example", ORIGIN, SERVICE)
     assert "낙찰자: - · 낙찰금액 -" in mail.body
+
+
+def _notice_view(**kw) -> NoticeView:
+    base = dict(
+        prespec_title="환경 데이터 플랫폼 구축",
+        title="환경 데이터 플랫폼 구축 용역",
+        notice_ref="b77",
+        org="한국환경산업기술원",
+        budget=300_000_000,
+        deadline_at=datetime(2026, 12, 24, 1, 0, tzinfo=UTC),
+        opening_at=None,
+        by_title=False,
+        auto_bookmarked=True,
+    )
+    return NoticeView(**{**base, **kw})
+
+
+def test_notice_mail_links_notice_and_says_auto_bookmarked():
+    m = render_notice(_notice_view(), "a@corp.example", "https://nara.example/", "나라봇")
+    assert m.subject == "[나라봇] 본공고가 올라왔어요: 환경 데이터 플랫폼 구축 용역"
+    assert "사전규격 '환경 데이터 플랫폼 구축'의 본공고가 올라왔어요." in m.body
+    assert "입찰 마감 12-24 10:00" in m.body and "개찰 -" in m.body
+    assert "예산 300,000,000원" in m.body
+    assert "북마크에 자동으로 추가했어요. 개찰·낙찰 결과도 메일로 알려 드려요." in m.body
+    assert "공고 보기: https://nara.example/bids/b77" in m.body
+    assert "사업명·수요기관이 같은 공고로 찾았어요" not in m.body
+    assert "결과 메일은 설정 > 계정에서 끌 수 있어요." in m.body
+
+
+def test_notice_mail_by_title_asks_to_check_and_no_auto_line():
+    m = render_notice(
+        _notice_view(by_title=True, auto_bookmarked=False, title="<b>"),
+        "a@corp.example",
+        "https://nara.example",
+        "나라봇",
+    )
+    assert (
+        "사전규격 번호가 없어 사업명·수요기관이 같은 공고로 찾았어요. 맞는지 확인해 주세요."
+        in m.body
+    )
+    assert "북마크에 자동으로 추가했어요" not in m.body
+    assert "&lt;b&gt;" in (m.html or "")

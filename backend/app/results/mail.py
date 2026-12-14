@@ -1,6 +1,7 @@
 """결과 메일 문안 (설계 2026-11-25). 텍스트+HTML. 업체명·사업명은 HTML에서 이스케이프한다.
 
 메일 종류: opened(개찰 결과) · awarded(낙찰 결과) · failed(유찰) · renotice(재공고가 올라왔어요).
+본공고 메일(사전규격의 본공고가 올라왔어요, 2026-12-14)은 NoticeView·render_notice로 따로 만든다.
 경쟁사 투찰가는 분류마다 상위 10곳 + '외 N곳'. 협상계약이면 기술·가격·총점.
 분류가 여럿이면 낙찰자·우리 순위도 분류마다(분류마다 마지막 재입찰 차수).
 """
@@ -9,13 +10,15 @@ from __future__ import annotations
 
 import html as _html
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.mail import Mail
-from app.db.models import Bid, BidAward, BidParticipant, BidResultWatch
+from app.db.models import Bid, BidAward, BidParticipant, BidResultWatch, Bookmark, PrespecNoticeLink
+from app.g2b.mapper import parse_kst
 from app.llm.versions import bid_ref
 
 Kind = Literal["opened", "awarded", "failed", "renotice"]
@@ -112,9 +115,23 @@ def _lines(v: ResultView) -> list[str]:
 def render(view: ResultView, to: str, app_origin: str, service_name: str) -> Mail:
     origin = app_origin.rstrip("/")
     link = f"{origin}/bids/{view.renotice_ref or view.bid_ref}"
-    settings_link = f"{origin}/settings/account"
-    lines = _lines(view)
     label = "재공고 보기" if view.kind == "renotice" else "공고 보기"
+    return _mail(
+        to, _lines(view), link, label, origin, service_name, _SUBJECT[view.kind], view.title
+    )
+
+
+def _mail(
+    to: str,
+    lines: list[str],
+    link: str,
+    label: str,
+    origin: str,
+    service_name: str,
+    subject_head: str,
+    title: str,
+) -> Mail:
+    settings_link = f"{origin}/settings/account"
     body = "\n".join([*lines, "", f"{label}: {link}", "", f"{FOOTER} {settings_link}"])
     e = _html.escape
     p = 'style="margin:0 0 8px;font-size:14px;line-height:1.6;color:#1f2937"'
@@ -131,8 +148,8 @@ def render(view: ResultView, to: str, app_origin: str, service_name: str) -> Mai
         f'<a href="{e(settings_link, quote=True)}" style="color:#6b7280">설정 열기</a></p>'
         "</div></body></html>"
     )
-    one_line = " ".join(view.title.split())  # 메일 제목은 줄바꿈 금지
-    subject = f"[{service_name}] {_SUBJECT[view.kind]}: {one_line}"
+    one_line = " ".join(title.split())  # 메일 제목은 줄바꿈 금지
+    subject = f"[{service_name}] {subject_head}: {one_line}"
     return Mail(to=to, subject=subject, body=body, html=html)
 
 
@@ -198,3 +215,70 @@ def _our_rank(rows: list[BidParticipant], our_bizno: str | None) -> str:
         one = f"{p.rank}위 / {n}곳" if p.rank is not None else f"순위 없음({p.remark or '-'})"
         parts.append(f"분류 {p.bid_clsfc_no} {one}" if many else one)
     return " · ".join(parts)
+
+
+KST = timezone(timedelta(hours=9))
+NOTICE_SUBJECT = "본공고가 올라왔어요"
+BY_TITLE_NOTE = "사전규격 번호가 없어 사업명·수요기관이 같은 공고로 찾았어요. 맞는지 확인해 주세요."
+
+
+@dataclass(frozen=True)
+class NoticeView:
+    """본공고 메일(사전규격 → 본공고, 2026-12-14).
+
+    auto_bookmarked: 받는 사람의 본공고 북마크 알림이 켜짐."""
+
+    prespec_title: str
+    title: str
+    notice_ref: str
+    org: str | None
+    budget: int | None
+    deadline_at: datetime | None
+    opening_at: datetime | None
+    by_title: bool
+    auto_bookmarked: bool
+
+
+def _kst(at: datetime | None) -> str:
+    return "-" if at is None else at.astimezone(KST).strftime("%m-%d %H:%M")
+
+
+def _notice_lines(v: NoticeView) -> list[str]:
+    out = [f"사전규격 '{v.prespec_title}'의 본공고가 올라왔어요.", ""]
+    out += [v.title + (f" ({v.org})" if v.org else "")]
+    out += [f"예산 {_won(v.budget)} · 입찰 마감 {_kst(v.deadline_at)} · 개찰 {_kst(v.opening_at)}"]
+    if v.by_title:
+        out += [
+            "",
+            "사전규격 번호가 없어 사업명·수요기관이 같은 공고로 찾았어요. 맞는지 확인해 주세요.",
+        ]
+    if v.auto_bookmarked:
+        out += ["", "북마크에 자동으로 추가했어요. 개찰·낙찰 결과도 메일로 알려 드려요."]
+    return out
+
+
+def render_notice(view: NoticeView, to: str, app_origin: str, service_name: str) -> Mail:
+    origin = app_origin.rstrip("/")
+    link = f"{origin}/bids/{view.notice_ref}"
+    lines = _notice_lines(view)
+    return _mail(to, lines, link, "공고 보기", origin, service_name, NOTICE_SUBJECT, view.title)
+
+
+async def load_notice_view(s: AsyncSession, prespec_bid_id: int, user_id: int) -> NoticeView:
+    link = await s.get_one(PrespecNoticeLink, prespec_bid_id)
+    pre = await s.get_one(Bid, prespec_bid_id)
+    bid = await s.get_one(Bid, link.notice_bid_id)
+    notify = await s.scalar(
+        select(Bookmark.notify_result).where(Bookmark.user_id == user_id, Bookmark.bid_id == bid.id)
+    )
+    return NoticeView(
+        prespec_title=pre.title,
+        title=bid.title,
+        notice_ref=bid_ref(bid.id),
+        org=bid.org_name,
+        budget=bid.budget,
+        deadline_at=bid.deadline_at,
+        opening_at=parse_kst(str((bid.raw or {}).get("opengDt") or "")),
+        by_title=link.by_title,
+        auto_bookmarked=bool(notify),
+    )

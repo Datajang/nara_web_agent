@@ -12,6 +12,7 @@ G2B 확인 `docs/decisions/2026-11-25-result-status-probe.md`. 코드 `backend/a
 | ① 개찰 결과 | 개찰결과 상태 '개찰완료' + 개찰완료 목록 있음 | 1순위(낙찰 예정자)·우리 순위·분류별 상위 10곳 투찰가(+외 N곳)·협상계약이면 점수 |
 | ② 낙찰 결과 / 유찰 | 낙찰 행이 보임 / 모든 분류가 '유찰' | 낙찰자·낙찰금액(분류가 여럿이면 분류마다, +순위표) / 유찰 사실 |
 | ③ 재공고가 올라왔어요 | 유찰 뒤 30일 안에 같은 수요기관·같은 사업명·`reNtceYn=Y` 공고가 수집됨(DB만) | 새 공고 링크 |
+| ④ 본공고가 올라왔어요 | 북마크한 **사전규격**(등록 90일 안)의 본공고가 수집됨(DB만, `app/results/prespec.py`) | 본공고 요약·링크, 자동 북마크 안내 |
 
 - 재입찰·재시담은 최종이 아니다(같은 공고에서 다시 개찰). 한 실행에서 개찰과 낙찰이 함께 보이면 ②만(순위표 포함)
 - ② 때 그 실행에서 순위표를 받지 않았으면 한 번 더 받는다(① 뒤 한 분류만 재입찰된 경우). 우리 순위는 참가한 분류마다
@@ -29,11 +30,19 @@ G2B 확인 `docs/decisions/2026-11-25-result-status-probe.md`. 코드 `backend/a
 개찰이 7일 넘게 지났거나 개찰일이 없는 북마크는 감시를 만들지 않고 매 실행 다시 읽지도 않는다(SQL에서 거름).
 정정공고로 차수·개찰일이 바뀌면(① 뒤라도) 다시 기다린다. 감시 행은 `ON CONFLICT DO NOTHING`(북마크·타이머 동시 생성).
 알림 켠 북마크가 없는 감시는 부르지 않는다. 최근 개찰한 공고부터 보고, 개찰 결과를 받은 뒤에는 낙찰만 묻는다(1회).
-한 실행은 G2B 확인 150초까지(유닛 240초 안에 발송까지). 순서: 지난 대기열 발송 → 감시 맞추기 → 확인 → 대기열 → 발송.
+한 실행은 G2B 확인 150초까지(유닛 240초 안에 발송까지). 순서: 지난 대기열 발송 → 본공고 찾기(④) → 감시 맞추기
+→ 확인 → 대기열 → 발송.
 
-## 데이터 (0013)
+## ④ 본공고 (2026-12-14, 설계 `docs/superpowers/specs/2026-12-14-prespec-notice-mail-design.md`)
+본공고 `bfSpecRgstNo`(쉼표 목록 가능)에 사전규격 번호가 든 공고 중 가장 이른 것, 없으면 번호 빈 공고 중 같은 사업명·수요기관
+(`by_title`, 메일에 확인 요청). 찾으면 `prespec_notice_links`(한 번만) + 사전규격 북마크한 사람마다 본공고 북마크(메모·알림
+복사, 있으면 그대로) → 다음 단계에서 결과 감시. 메일은 stage `notice`(bid_id=사전규격), 받는 조건은 위와 같음.
+근거 `docs/decisions/2026-12-14-prespec-to-notice-link.md`(번호 86%, 사업명 보조 약 3%).
+
+## 데이터 (0013·0015·0017)
 `bookmarks.notify_result`·`users.result_mail`(기본 true), `bid_result_watch`(공고별 단계 waiting·opened·final·expired,
 final_kind awarded·failed, renotice_bid_id; 0015 `eval_at`·`eval_checked_at` 협상 공고 평가 일시), `bid_result_mails`(user·bid·stage UNIQUE).
+0017 `prespec_notice_links`(사전규격마다 찾은 본공고·found_at·by_title), stage에 `notice`.
 
 ## API
 - `PUT /bookmarks/{bid_id}` → 200 `{notify_result, watching, opening_at}`(전에는 204)

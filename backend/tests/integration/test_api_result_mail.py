@@ -123,3 +123,17 @@ async def test_put_bookmark_missing_opening(full_api):
     await c.aclose()
     assert r.status_code == 200
     assert (r.json()["watching"], r.json()["opening_at"]) == (False, None)
+
+
+async def test_patch_prespec_bookmark_notice_alert_off(full_api):
+    """사전규격 북마크의 '본공고 알림'도 같은 PATCH로 끈다(2026-12-14). 결과 감시는 없다."""
+    (bid_id,) = await seed(
+        full_api.ctx.deps, "prespec", prespec_item("R26BD00100009", NOW - timedelta(days=2))
+    )
+    c = await member(full_api, "pn@corp.example")
+    p = f"/api/v1/bookmarks/b{bid_id}"
+    await c.put(p, json={})
+    r = await c.patch(p, json={"notify_result": False})
+    await c.aclose()
+    assert r.status_code == 200
+    assert r.json() == {"notify_result": False, "watching": False, "opening_at": None}

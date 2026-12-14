@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -211,3 +212,20 @@ class BidResultWatch(Base):
     eval_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     checks: Mapped[int] = mapped_column(Integer, server_default="0")
     updated_at: Mapped[datetime] = _now()
+
+
+class PrespecNoticeLink(Base):
+    """북마크된 사전규격의 본공고 (5분 타이머가 DB에서 찾음, 2026-12-14).
+
+    사전규격마다 한 번만 찾는다. by_title: 사전규격 번호 없이 사업명·수요기관이 같아 찾음.
+    docs/decisions/2026-12-14-prespec-to-notice-link.md
+    """
+
+    __tablename__ = "prespec_notice_links"
+
+    prespec_bid_id: Mapped[int] = mapped_column(
+        ForeignKey("bids.id", ondelete="CASCADE"), primary_key=True
+    )
+    notice_bid_id: Mapped[int] = mapped_column(ForeignKey("bids.id", ondelete="CASCADE"))
+    found_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    by_title: Mapped[bool] = mapped_column(Boolean, server_default="false")

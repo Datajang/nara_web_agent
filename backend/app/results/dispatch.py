@@ -16,11 +16,18 @@ from sqlalchemy import ColumnElement, exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.mail import Mailer
-from app.db.models import BidResultMail, BidResultWatch, Bookmark, OrgSettings, User
+from app.auth.mail import Mail, Mailer
+from app.db.models import (
+    BidResultMail,
+    BidResultWatch,
+    Bookmark,
+    OrgSettings,
+    PrespecNoticeLink,
+    User,
+)
 from app.deps import Deps
 from app.results.checker import Change
-from app.results.mail import Kind, ResultView, load_view, render
+from app.results.mail import Kind, ResultView, load_notice_view, load_view, render, render_notice
 
 log = logging.getLogger(__name__)
 MAX_ATTEMPTS = 5
@@ -40,9 +47,17 @@ def _eligible(bid_id: int) -> list[ColumnElement[bool]]:
     ]
 
 
-async def recipients(s: AsyncSession, change: Change) -> list[User]:
+async def _detected(s: AsyncSession, change: Change) -> datetime | None:
+    """감지 시각. 본공고(notice)는 사전규격 → 본공고 연결을 찾은 때."""
+    if change.stage == "notice":
+        link = await s.get(PrespecNoticeLink, change.bid_id)
+        return link.found_at if link is not None else None
     w = await s.get(BidResultWatch, change.bid_id)
-    at = _detected_at(w, change.stage) if w is not None else None
+    return _detected_at(w, change.stage) if w is not None else None
+
+
+async def recipients(s: AsyncSession, change: Change) -> list[User]:
+    at = await _detected(s, change)
     if at is None:
         return []
     rows = await s.execute(
@@ -101,6 +116,7 @@ async def deliver(deps: Deps, mailer: Mailer, limit: int = 500) -> int:
         our_bizno = org.our_bizno if org else None
     views: dict[tuple[int, str], ResultView] = {}
     sent = 0
+    origin, name = settings.app_origin, settings.service_name
     for row, email in queue:
         async with deps.db.transaction() as s:
             ok = await s.scalar(
@@ -112,12 +128,18 @@ async def deliver(deps: Deps, mailer: Mailer, limit: int = 500) -> int:
             if not ok:
                 (await s.get_one(BidResultMail, row.id)).status = "cancelled"
                 continue
-            key = (row.bid_id, row.stage)
-            if key not in views:
-                w = await s.get_one(BidResultWatch, row.bid_id)
-                views[key] = await load_view(s, row.bid_id, our_bizno, _kind(w, row.stage))
+            mail: Mail
+            if row.stage == "notice":  # 자동 북마크 알림 여부가 사람마다 달라 사람마다 만든다
+                view = await load_notice_view(s, row.bid_id, row.user_id)
+                mail = render_notice(view, email, origin, name)
+            else:
+                key = (row.bid_id, row.stage)
+                if key not in views:
+                    w = await s.get_one(BidResultWatch, row.bid_id)
+                    views[key] = await load_view(s, row.bid_id, our_bizno, _kind(w, row.stage))
+                mail = render(views[key], email, origin, name)
         try:
-            await mailer.send(render(views[key], email, settings.app_origin, settings.service_name))
+            await mailer.send(mail)
         except Exception as e:  # noqa: BLE001 — 한 사람 실패가 나머지를 막지 않게
             async with deps.db.transaction() as s:
                 r = await s.get_one(BidResultMail, row.id)

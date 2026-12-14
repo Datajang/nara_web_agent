@@ -137,7 +137,13 @@ async function setNotify(b: Bookmark, box: HTMLInputElement) {
   const ok = await act(
     () => bidsApi.setNotify(b.bid.bid_id, on),
     ['bookmarks'],
-    on ? copy.resultMail.turnedOn : copy.resultMail.turnedOff,
+    b.bid.source === 'prespec'
+      ? on
+        ? copy.resultMail.noticeTurnedOn
+        : copy.resultMail.noticeTurnedOff
+      : on
+        ? copy.resultMail.turnedOn
+        : copy.resultMail.turnedOff,
   )
   if (!ok) box.checked = !on // 저장 실패: 화면을 서버 값으로 되돌린다
 }
@@ -254,7 +260,6 @@ function unbookmark(b: BidCard) {
             <div class="flex flex-wrap gap-2">
               <UiButton size="sm" variant="secondary" @click="saveNote(b)">{{ copy.library.noteSave }}</UiButton>
               <label
-                v-if="b.bid.source === 'regular'"
                 class="inline-flex h-8 items-center gap-2 px-2 text-sm text-text-2"
               >
                 <input
@@ -264,7 +269,7 @@ function unbookmark(b: BidCard) {
                   :checked="b.notify_result !== false"
                   @change="setNotify(b, $event.target as HTMLInputElement)"
                 />
-                {{ copy.resultMail.libraryToggle }}
+                {{ b.bid.source === 'prespec' ? copy.resultMail.libraryToggleNotice : copy.resultMail.libraryToggle }}
               </label>
               <RouterLink
                 v-if="b.analysis_id"

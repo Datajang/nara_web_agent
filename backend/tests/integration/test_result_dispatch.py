@@ -286,3 +286,38 @@ async def test_mail_view_multi_class_awards_and_our_ranks(deps):
     assert "[분류 2] 낙찰자: 우리 · 낙찰금액 50,000,000원" in body
     assert "옛 낙찰" not in body
     assert "우리 회사: 분류 1 2위 / 2곳 · 분류 2 1위 / 3곳" in body
+
+
+async def _notice_link(deps, *, found_ago=timedelta(0)) -> tuple[int, int]:
+    """사전규격과 찾은 본공고(링크 found_at = NOW - found_ago)."""
+    from app.db.models import PrespecNoticeLink
+    from tests.fakes.g2b import prespec_item
+
+    (pid,) = await seed(deps, "prespec", prespec_item("R26BD00100001", NOW - timedelta(days=10)))
+    (nid,) = await seed(deps, "regular", regular_item("R26BK93000001", NOW - timedelta(days=1)))
+    async with deps.db.transaction() as s:
+        s.add(PrespecNoticeLink(prespec_bid_id=pid, notice_bid_id=nid, found_at=NOW - found_ago))
+    return pid, nid
+
+
+async def test_notice_mail_sent_once_to_prespec_bookmarkers(deps):
+    pid, nid = await _notice_link(deps)
+    a = await _bookmark(deps, "a@corp.example", pid)
+    await _bookmark(deps, "off@corp.example", pid, notify_result=False)
+    async with deps.db.transaction() as s:  # find_notices가 만든 자동 북마크
+        await s.execute(insert(Bookmark).values(user_id=a, bid_id=nid, created_at=NOW))
+    mailer = MemoryMailer()
+    assert await _send(deps, mailer, [Change(pid, "notice")]) == 1
+    assert await _send(deps, mailer, [Change(pid, "notice")]) == 0
+    (m,) = mailer.outbox
+    assert m.to == "a@corp.example"
+    assert m.subject.startswith("[") and "본공고가 올라왔어요" in m.subject
+    assert f"/bids/b{nid}" in m.body
+    assert "북마크에 자동으로 추가했어요" in m.body
+
+
+async def test_notice_mail_skips_bookmark_after_found(deps):
+    pid, _ = await _notice_link(deps, found_ago=timedelta(days=2))  # 북마크(1일 전)보다 먼저 찾음
+    await _bookmark(deps, "late@corp.example", pid)
+    mailer = MemoryMailer()
+    assert await _send(deps, mailer, [Change(pid, "notice")]) == 0

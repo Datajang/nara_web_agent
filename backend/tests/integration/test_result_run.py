@@ -62,3 +62,29 @@ async def test_run_once_sends_old_queue_even_if_check_fails(deps, fake_g2b):
     mailer = MemoryMailer()
     await run_once(deps, mailer)
     assert [m.to for m in mailer.outbox] == ["b@corp.example"]
+
+
+async def test_run_once_links_notice_mails_and_starts_result_watch(deps, fake_g2b):
+    """사전규격 북마크 → 본공고 수집 → 한 번 실행에 본공고 메일 1통,
+    본공고 자동 북마크·결과 감시(2026-12-14)."""
+    from sqlalchemy import select
+
+    from tests.fakes.g2b import prespec_item
+
+    (pid,) = await seed(deps, "prespec", prespec_item("R26BD00100001", NOW - timedelta(days=9)))
+    it = regular_item("R26BK94000009", NOW - timedelta(days=1))
+    it["bfSpecRgstNo"] = "R26BD00100001"
+    it["opengDt"] = kst_str(NOW + timedelta(days=13))
+    (nid,) = await seed(deps, "regular", it)
+    uid = await create_user(deps.db, "c@corp.example")
+    async with deps.db.transaction() as s:
+        await s.execute(
+            insert(Bookmark).values(user_id=uid, bid_id=pid, created_at=NOW - timedelta(days=2))
+        )
+    mailer = MemoryMailer()
+    assert await run_once(deps, mailer) == (1, 1, 1)
+    assert "본공고가 올라왔어요" in mailer.outbox[0].subject
+    async with deps.db.session() as s:
+        assert await s.scalar(select(Bookmark.id).where(Bookmark.bid_id == nid)) is not None
+        assert await s.get(BidResultWatch, nid) is not None
+    assert await run_once(deps, mailer) == (0, 0, 0)

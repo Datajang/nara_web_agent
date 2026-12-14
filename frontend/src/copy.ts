@@ -484,10 +484,13 @@ export const copy = {
     hideForever: '다시 보지 않기',
     ok: '확인',
     libraryToggle: '결과 메일',
+    libraryToggleNotice: '본공고 알림', // 사전규격: 본공고가 올라오면 메일 + 자동 북마크 (2026-12-14)
     turnedOn: '이 공고의 결과 메일을 켰어요.',
     turnedOff: '이 공고의 결과 메일을 껐어요.',
+    noticeTurnedOn: '본공고가 올라오면 메일로 알려 드리고 자동으로 북마크할게요.',
+    noticeTurnedOff: '이 사전규격의 본공고 알림을 껐어요.',
     accountLabel: '결과 메일 받기',
-    accountHint: '북마크한 공고의 개찰·낙찰 결과를 메일로 받아요',
+    accountHint: '북마크한 공고의 개찰·낙찰 결과와 사전규격의 본공고 소식을 메일로 받아요',
     accountSaved: '결과 메일 설정을 저장했어요.',
   },
   common: {

@@ -76,6 +76,7 @@ export const copy = {
     custom: '직접 선택',
     from: '시작일',
     to: '종료일',
+    rangeReversed: '시작일이 종료일보다 늦어요. 기간을 다시 골라 주세요.',
     status: '상태',
     statusOpen: '진행중',
     statusClosed: '마감',

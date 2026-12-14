@@ -225,6 +225,29 @@ describe('SearchView', () => {
     expect(text(m.wrapper)).toContain(copy.search.empty)
   })
 
+  it('직접 선택 기간은 3개월이 넘어도 그대로 검색한다 (2026-12-14)', async () => {
+    const api = mockApi(routes())
+    m = await mountAt('/search?q=AI&from=2026-03-01&to=2026-12-14')
+    const body = api.calls.find((c) => c.url === '/api/v1/bids/search')?.body
+    expect(body).toMatchObject({ from: '2026-03-01', to: '2026-12-14' })
+    expect(text(m.wrapper)).toContain(copy.search.total(2))
+  })
+
+  it('직접 선택 기간은 몇 년이어도 그대로 보낸다 (2026-12-14)', async () => {
+    const api = mockApi(routes())
+    m = await mountAt('/search?q=AI&from=2023-01-01&to=2026-12-14')
+    const body = api.calls.find((c) => c.url === '/api/v1/bids/search')?.body
+    expect(body).toMatchObject({ from: '2023-01-01', to: '2026-12-14' })
+  })
+
+  it('시작일이 종료일보다 늦으면 요청하지 않고 이유를 알린다 (2026-12-14)', async () => {
+    const api = mockApi(routes())
+    m = await mountAt('/search?q=AI&from=2026-12-14&to=2026-12-01')
+    expect(api.calls.filter((c) => c.url === '/api/v1/bids/search')).toHaveLength(0)
+    expect(text(m.wrapper)).toContain(copy.search.rangeReversed)
+    expect(text(m.wrapper)).not.toContain(copy.search.error)
+  })
+
   it('오류면 메시지와 다시 시도', async () => {
     mockApi({ 'POST /api/v1/bids/search': json({ error: { code: 'x', message: '' } }, 500) })
     m = await mountAt('/search?q=AI')

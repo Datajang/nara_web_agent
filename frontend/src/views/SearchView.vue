@@ -22,6 +22,7 @@ import {
   fromRunQuery,
   parseSearch,
   PERIODS,
+  rangeReversed,
   toQuery,
   toRequest,
   type Period,
@@ -40,6 +41,7 @@ const form = ref<SearchState>(parseSearch(route.query))
 const chips = ref<InstanceType<typeof ChipInput> | null>(null)
 const result = ref<SearchResult | null>(null)
 const items = ref<BidCard[]>([])
+const rangeError = ref(false)
 const loading = ref(false)
 const loadingMore = ref(false)
 const failed = ref(false)
@@ -59,6 +61,14 @@ const periodOptions = computed(() => [
 async function run(state: SearchState, fromRetry = false) {
   if (retryTimer) clearTimeout(retryTimer)
   if (!fromRetry) collectingRetries = 0
+  // 서버가 거절할 기간이면 보내지 않고 이유를 날짜 옆에 보여 준다(그냥 '검색하지 못했어요'가 되지 않게)
+  rangeError.value = rangeReversed(state)
+  if (rangeError.value) {
+    result.value = null
+    items.value = []
+    failed.value = false
+    return
+  }
   loading.value = !fromRetry
   failed.value = false
   try {
@@ -228,6 +238,9 @@ const toggleBookmark = useBookmarkToggle(items)
             <span class="text-text-3" aria-hidden="true">~</span>
             <div class="w-40"><UiInput v-model="form.to" type="date" :label="copy.search.to" hide-label /></div>
           </template>
+          <p v-if="rangeError" class="w-full text-xs text-danger-fg" role="alert">
+            {{ copy.search.rangeReversed }}
+          </p>
         </div>
         <div class="flex items-center gap-2">
           <span class="text-xs font-semibold text-text-3" aria-hidden="true">{{ copy.search.status }}</span>

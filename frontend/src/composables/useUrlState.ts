@@ -101,6 +101,12 @@ export function toQuery(s: SearchState): LocationQueryRaw {
   return q
 }
 
+/** 직접 선택 기간은 길이 제한이 없고, 시작일이 종료일보다 늦을 때만 보내기 전에 알린다 (2026-12-14).
+ * 날짜는 YYYY-MM-DD라 문자열 비교가 곧 날짜 비교다. */
+export function rangeReversed(s: SearchState): boolean {
+  return s.period === 'custom' && !!s.from && !!s.to && s.from > s.to
+}
+
 export function toRequest(s: SearchState): Partial<SearchQuery> {
   const body: Partial<SearchQuery> = {
     keywords: s.keywords,

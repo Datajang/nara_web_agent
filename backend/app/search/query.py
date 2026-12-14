@@ -13,7 +13,9 @@ from app.bids.cards import CANCELLED_KIND
 from app.db.models import Bid, BidAward, BidOpeningStatus
 
 KST = timezone(timedelta(hours=9))
-MAX_DAYS = 90
+MAX_DAYS = 90  # 최근 N일 프리셋(어시스턴트 도구도 같은 상한)
+# 직접 선택(from/to)은 사용자가 고른 기간 그대로, 상한 없음 (2026-12-14). 커버리지 밖 구간은
+# 검색 1번에 31일·40회까지만 채우고 나머지는 '일부 기간은 수집 중'으로 답한다(runner.fill).
 Keyword = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 
 
@@ -43,8 +45,6 @@ class SearchQuery(BaseModel):
         if self.date_from and self.date_to:
             if self.date_from > self.date_to:
                 raise ValueError("from이 to보다 늦습니다")
-            if (self.date_to - self.date_from).days + 1 > MAX_DAYS:
-                raise ValueError(f"기간은 최대 {MAX_DAYS}일입니다")
         return self
 
     def window(self, now: datetime) -> tuple[datetime, datetime]:

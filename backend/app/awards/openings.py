@@ -13,6 +13,7 @@
   다음 날 이어 받는다. 불러온 공고는 bid_participant_fetches에 표시해 다시 부르지 않는다
   (화면 온디맨드와 공유)
 - 공고 하나가 G2B 오류면 건너뛰고(다음 실행에서 다시) 연속 MAX_ERRORS번이면 멈춘다(failed)
+- 공고 하나가 저장되지 않아도 건너뛰고 수집 이력에 남긴다. 연속 MAX_STORE_ERRORS번이면 멈춘다
 """
 
 from __future__ import annotations
@@ -20,11 +21,12 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, case, exists, func, or_, select, update
+from sqlalchemy import and_, case, exists, func, or_, select
+from sqlalchemy.exc import DBAPIError
 
 from app.awards import participants
-from app.collector.runner import RunResult
-from app.db.models import BidAward, BidParticipantFetch, CollectorRun, OrgSettings, UsageLog
+from app.collector.runner import RunResult, crash_note, finish_run
+from app.db.models import BidAward, BidParticipantFetch, CollectorRun, OrgSettings
 from app.deps import Deps
 from app.g2b.client import OPENINGS_SOURCE, G2BBudgetExceeded, G2BError, count_calls
 
@@ -32,6 +34,7 @@ log = logging.getLogger(__name__)
 SOURCE = OPENINGS_SOURCE
 RECENT = timedelta(days=14)
 MAX_ERRORS = 3
+MAX_STORE_ERRORS = 20  # 값이 이상한 공고 몇 개에는 막히지 않고, DB 장애면 곧 멈춘다
 Picked = tuple[str, str, datetime]  # (공고번호, 차수, 등록일시)
 
 
@@ -93,42 +96,47 @@ async def run(deps: Deps, mode: str) -> RunResult:
         s.add(run_row)
         await s.flush()
         run_id = run_row.id
-    errors = 0
+    errors = store_errors = 0
+    skipped: list[str] = []
     with count_calls() as calls:
-        for no, ord_, _reg in todo:
-            try:
-                items = await g2b.opening_results(no, ord_, source=SOURCE)
-            except G2BBudgetExceeded as e:
-                # 하루 몫을 다 쓰면 정상 종료: 남은 공고는 다음 실행에서 이어 받는다
-                result.error = g2b.mask(str(e))
-                break
-            except G2BError as e:
-                errors += 1
-                log.warning("개찰 결과 수집 실패 %s: %s", no, g2b.mask(str(e)))
-                if errors >= MAX_ERRORS:
-                    result.status, result.error = "failed", g2b.mask(str(e))
+        try:
+            for no, ord_, _reg in todo:
+                try:
+                    items = await g2b.opening_results(no, ord_, source=SOURCE)
+                except G2BBudgetExceeded as e:
+                    # 하루 몫을 다 쓰면 정상 종료: 남은 공고는 다음 실행에서 이어 받는다
+                    result.error = g2b.mask(str(e))
                     break
-                continue
-            errors = 0
-            async with deps.db.transaction() as s:
-                await participants.store(s, (no, ord_), items)
-            result.fetched += len(items)
-            result.inserted += 1  # 개찰 결과를 받은 공고 수
+                except G2BError as e:
+                    errors += 1
+                    log.warning("개찰 결과 수집 실패 %s: %s", no, g2b.mask(str(e)))
+                    if errors >= MAX_ERRORS:
+                        result.status, result.error = "failed", g2b.mask(str(e))
+                        break
+                    continue
+                errors = 0
+                try:
+                    async with deps.db.transaction() as s:
+                        await participants.store(s, (no, ord_), items)
+                except DBAPIError as e:
+                    store_errors += 1
+                    skipped.append(no)
+                    log.warning("개찰 결과 저장 실패 %s: %s", no, crash_note(g2b, e))
+                    if store_errors >= MAX_STORE_ERRORS:
+                        result.status, result.error = "failed", crash_note(g2b, e)
+                        break
+                    continue
+                store_errors = 0
+                result.fetched += len(items)
+                result.inserted += 1  # 개찰 결과를 받은 공고 수
+        except Exception as e:
+            result.status, result.error = "failed", crash_note(g2b, e)
+            result.g2b_calls = calls.value
+            await finish_run(deps, run_id, SOURCE, result)
+            raise
     result.g2b_calls = calls.value
-    async with deps.db.transaction() as s:
-        await s.execute(
-            update(CollectorRun)
-            .where(CollectorRun.id == run_id)
-            .values(
-                status=result.status,
-                fetched=result.fetched,
-                inserted=result.inserted,
-                g2b_calls=result.g2b_calls,
-                error=result.error,
-                finished_at=func.now(),
-            )
-        )
-        # cache.source='openings': 개찰 결과 몫 예산이 이 기록으로 오늘 호출 수를 센다
-        s.add(UsageLog(event="collector", g2b_calls=result.g2b_calls, cache={"source": SOURCE}))
-    g2b.settle(result.g2b_calls, SOURCE)
+    if skipped:
+        msg = f"저장 실패로 건너뜀 {len(skipped)}건: " + ", ".join(skipped[:3])
+        result.error = f"{result.error} / {msg}" if result.error else msg
+    await finish_run(deps, run_id, SOURCE, result)
     return result

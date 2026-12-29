@@ -1688,7 +1688,7 @@ server { listen 80; server_name nara.example.com; return 301 https://$host$reque
 - 엔드포인트: `/healthz`(프로세스 생존)와 `/readyz`(DB 연결 + 마지막 collector 성공 시각 + vLLM 응답). `/readyz` 상태는 본문에 짧게 적고, DB가 살아 있으면 200입니다(수집 지연은 경보가 잡음) \[결정: P4\]. 두 경로 모두 인증 없이 `127.0.0.1`에서만 접근하도록 nginx에서 외부 노출을 막습니다.
 - 외부 감시: GCP Uptime Check가 도메인의 로그인 화면을 5분 간격으로 확인하고, 실패 시 운영자 이메일로 알립니다. \[가정\]
 - 내부 지표(관리자 화면 또는 SQL 뷰로 확인): `collector_runs`의 최근 성공·실패, G2B 일일 호출 수와 `G2B_DAILY_CALL_BUDGET` 대비 사용률, 요약·분석 대기열 길이와 평균 소요 시간, LLM 실패율, `usage_logs` 기준 사용자별 호출 수.
-- 알림 기준 \[가정\]: collector가 2시간 넘게 성공하지 못함 / G2B 호출이 예산의 80% 초과 / 디스크 사용률 80% 초과 / `/readyz` 3회 연속 실패. `app.ops.check`(`nara-alert.timer`, 10분)가 판정해 `ALERT_EMAIL`로 보내고, 같은 경보는 6시간에 한 번(`ALERT_REPEAT_H`), 해소되면 초기화 \[결정: P4\].
+- 알림 기준 \[가정\]: collector가 2시간 넘게 성공하지 못함 / 하루 한 번 수집(낙찰·계약·개찰)의 마지막 실행 실패(24시간에 한 번) / G2B 호출이 예산의 80% 초과 / 디스크 사용률 80% 초과 / `/readyz` 3회 연속 실패. `app.ops.check`(`nara-alert.timer`, 10분)가 판정해 `ALERT_EMAIL`로 보내고, 같은 경보는 6시간에 한 번(`ALERT_REPEAT_H`), 해소되면 초기화 \[결정: P4\].
 
 ### 11.8 런북
 

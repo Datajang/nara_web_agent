@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.collector import coverage
@@ -59,6 +60,37 @@ def _client(deps: Deps) -> G2BClient:
     return deps.g2b
 
 
+def crash_note(g2b: G2BClient, e: Exception) -> str:
+    """수집 이력에 남길 오류 한 줄. DB 오류는 SQL·값을 빼고 원인만."""
+    cause = e.orig if isinstance(e, DBAPIError) and e.orig is not None else e
+    return g2b.mask(f"{type(e).__name__}: {cause}")[:300]
+
+
+async def finish_run(
+    deps: Deps, run_id: int, source: str, result: RunResult, *, usage: bool = True
+) -> None:
+    """수집 이력을 닫고 호출 수를 남긴다. 예외로 죽을 때도 부른다(running으로 남지 않게)."""
+    async with deps.db.transaction() as s:
+        await s.execute(
+            update(CollectorRun)
+            .where(CollectorRun.id == run_id)
+            .values(
+                status=result.status,
+                fetched=result.fetched,
+                inserted=result.inserted,
+                updated=result.updated,
+                g2b_calls=result.g2b_calls,
+                error=result.error,
+                finished_at=func.now(),
+            )
+        )
+        if usage:
+            # cache.source: 소스별 예산(낙찰·개찰 몫)이 이 기록으로 오늘 호출 수를 센다 (§15.4)
+            s.add(UsageLog(event="collector", g2b_calls=result.g2b_calls, cache={"source": source}))
+    if usage and deps.g2b is not None:
+        deps.g2b.settle(result.g2b_calls, source)
+
+
 async def _collect(
     deps: Deps,
     source: str,
@@ -85,47 +117,36 @@ async def _collect(
         s.add(run)
         await s.flush()
         run_id = run.id
+    usage = mode != "fill"  # fill은 검색 요청의 usage_logs에 합산된다
     with count_calls() as calls, collect_shortfalls() as notes:
-        for start, end in windows:
-            if max_calls is not None and calls.value >= max_calls:
-                # cap_status='ok': 하루 몫을 정해 나눠 받는 백필(계약)은 상한이 정상 종료다
-                result.status, result.error = cap_status, f"호출 상한 {max_calls}회 도달"
-                break
-            try:
-                items = await g2b.fetch(source, start, end)
-            except G2BError as e:
-                result.status, result.error = "failed", g2b.mask(str(e))
-                log.warning("수집 실패 %s %s %s~%s: %s", source, mode, start, end, result.error)
-                break
-            async with deps.db.transaction() as s:
-                inserted, updated = await store(s, items)
-                await coverage.extend(s, source, start, end)
-            result.fetched += len(items)
-            result.inserted += inserted
-            result.updated += updated
+        try:
+            for start, end in windows:
+                if max_calls is not None and calls.value >= max_calls:
+                    # cap_status='ok': 하루 몫을 정해 나눠 받는 백필(계약)은 상한이 정상 종료다
+                    result.status, result.error = cap_status, f"호출 상한 {max_calls}회 도달"
+                    break
+                try:
+                    items = await g2b.fetch(source, start, end)
+                except G2BError as e:
+                    result.status, result.error = "failed", g2b.mask(str(e))
+                    log.warning("수집 실패 %s %s %s~%s: %s", source, mode, start, end, result.error)
+                    break
+                async with deps.db.transaction() as s:
+                    inserted, updated = await store(s, items)
+                    await coverage.extend(s, source, start, end)
+                result.fetched += len(items)
+                result.inserted += inserted
+                result.updated += updated
+        except Exception as e:
+            result.status, result.error = "failed", crash_note(g2b, e)
+            result.g2b_calls = calls.value
+            await finish_run(deps, run_id, source, result, usage=usage)
+            raise
     result.g2b_calls = calls.value
     if notes:  # G2B가 건수보다 1행 덜 준 창(결함)은 넘어가되 수집 이력에 남긴다
         msg = f"G2B 행 누락 허용 {len(notes)}곳: " + "; ".join(notes[:3])
         result.error = f"{result.error} / {msg}" if result.error else msg
-    async with deps.db.transaction() as s:
-        await s.execute(
-            update(CollectorRun)
-            .where(CollectorRun.id == run_id)
-            .values(
-                status=result.status,
-                fetched=result.fetched,
-                inserted=result.inserted,
-                updated=result.updated,
-                g2b_calls=result.g2b_calls,
-                error=result.error,
-                finished_at=func.now(),
-            )
-        )
-        if mode != "fill":  # fill은 검색 요청의 usage_logs에 합산된다
-            # cache.source: 소스별 예산(낙찰 몫)이 이 기록으로 오늘 호출 수를 센다 (§15.4)
-            s.add(UsageLog(event="collector", g2b_calls=result.g2b_calls, cache={"source": source}))
-    if mode != "fill":
-        g2b.settle(result.g2b_calls, source)
+    await finish_run(deps, run_id, source, result, usage=usage)
     return result
 
 

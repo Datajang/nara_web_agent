@@ -6,11 +6,12 @@
 | 경보 키 | 기준 [가정] | 먼저 볼 것 |
 |---|---|---|
 | `collector_stale` | 수집 2시간 넘게 성공 없음(기록 없음 포함) | `journalctl -u nara-collector -n 100`, 키 만료·예산 |
+| `daily:<소스>:<모드>` | 하루 한 번 수집(낙찰·계약·개찰)의 마지막 실행이 실패·중단(36시간 안) | `journalctl -u nara-collector-awards -n 100`, 관리자 수집 이력 |
 | `g2b_budget` | 오늘 G2B 호출 ≥ 예산의 80% | 관리자 > 사용량, `G2B_DAILY_CALL_BUDGET` |
 | `disk:<경로>` | 사용률 ≥ 80% | `du -sh /var/lib/hf-cache /var/backups/nara /var/lib/postgresql` |
 | `readyz` | `/readyz` 3회 연속 실패(약 30분) | `systemctl status nara-api postgresql@16-main` |
 
-- 메일은 `ALERT_EMAIL`로 간다(비우면 로그만). 같은 경보는 6시간(`ALERT_REPEAT_H`)에 한 번, 해소되면 초기화.
+- 메일은 `ALERT_EMAIL`로 간다(비우면 로그만). 같은 경보는 6시간(`ALERT_REPEAT_H`)에 한 번(`daily:`는 24시간), 해소되면 초기화.
 - 상태 파일 `/var/lib/nara/alert-state.json`. 경보가 있으면 유닛이 failed로 보인다: `systemctl --failed`.
 - 외부 감시: GCP Uptime Check로 `https://<접속 주소>/login` 5분 간격 [가정] (콘솔에서 운영자가 설정).
 

@@ -7,7 +7,9 @@ P8 완료 기준: 같은 창을 두 번 받아도 행이 늘지 않음 · 예산
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import delete, func, inspect, select, text
+from sqlalchemy.exc import DBAPIError
 
 from app.awards import collector as awards
 from app.db.models import (
@@ -283,3 +285,14 @@ async def test_refetch_fills_rows_missed_inside_coverage_without_moving_it(deps,
     assert await _count(deps, BidAward) == 20
     after = await _coverage(deps)
     assert (after.covered_from, after.covered_to) == (before.covered_from, before.covered_to)
+
+
+async def test_crash_while_storing_leaves_failed_run_without_sql(deps, fake_g2b):
+    # 예외로 죽으면 이력이 running으로 남아 경보가 못 봤다 (운영 2026-12-01~29)
+    fake_g2b.add("awards", award_item("R26BK00000099", NOW - timedelta(days=1), title="가\x00나"))
+    with pytest.raises(DBAPIError):
+        await awards.incremental(deps)
+    async with deps.db.session() as s:
+        run = await s.scalar(select(CollectorRun).order_by(CollectorRun.id.desc()).limit(1))
+    assert run.status == "failed" and run.finished_at is not None and run.g2b_calls > 0
+    assert "DBAPIError" in run.error and "INSERT" not in run.error

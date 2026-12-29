@@ -35,19 +35,28 @@ Notice = tuple[str, str]  # (공고번호, 차수)
 _lock = asyncio.Lock()
 
 
-def _dec(v: Any) -> Decimal | None:
+INT4_MAX, INT8_MAX = 2**31 - 1, 2**63 - 1
+
+
+def _dec(v: Any, places: int) -> Decimal | None:
+    """NUMERIC(9, places)에 들어가는 값만. G2B가 투찰률을 464200000으로 준 공고가 있어
+    (2026-12-01 백필 중단) 자리수를 넘는 값은 비우고 나머지 칸은 살린다."""
     s = str(v or "").strip()
     if not s:
         return None
     try:
-        return Decimal(s)
+        d = Decimal(s)
+        if not d.is_finite() or abs(round(d, places)) >= 10 ** (9 - places):
+            return None
     except InvalidOperation:
         return None
+    return d
 
 
-def _int(v: Any) -> int | None:
+def _int(v: Any, limit: int) -> int | None:
     s = str(v or "").strip().replace(",", "")
-    return int(s) if s.isdigit() else None
+    n = int(s) if s.isdecimal() else None
+    return n if n is not None and n <= limit else None
 
 
 def to_participant(item: dict[str, Any]) -> dict[str, Any] | None:
@@ -62,12 +71,12 @@ def to_participant(item: dict[str, Any]) -> dict[str, Any] | None:
         "rbid_no": str(item.get("rbidNo") or "000").strip(),
         "bizno": bizno,
         "name": (str(item.get("prcbdrNm") or "").strip() or None),
-        "rank": _int(item.get("opengRank")),
-        "bid_amount": _int(item.get("bidprcAmt")),
-        "bid_rate": _dec(item.get("bidprcrt")),
-        "tech_score": _dec(item.get("techEvlVal")),
-        "price_score": _dec(item.get("bidPrceEvlVal")),
-        "total_score": _dec(item.get("totalEvlAmtVal")),
+        "rank": _int(item.get("opengRank"), INT4_MAX),
+        "bid_amount": _int(item.get("bidprcAmt"), INT8_MAX),
+        "bid_rate": _dec(item.get("bidprcrt"), 3),
+        "tech_score": _dec(item.get("techEvlVal"), 4),
+        "price_score": _dec(item.get("bidPrceEvlVal"), 4),
+        "total_score": _dec(item.get("totalEvlAmtVal"), 4),
         "remark": (str(item.get("rmrk") or "").strip()[:100] or None),
     }
 

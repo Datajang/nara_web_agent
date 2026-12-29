@@ -147,3 +147,60 @@ async def test_check_recovered_alert_can_fire_again(full_api, db, tmp_path):
     _, b = await _check(full_api, tmp_path, disk=0.1, alert_email="ops@corp.example")
     _, c = await _check(full_api, tmp_path, disk=0.95, alert_email="ops@corp.example")
     assert len(a.outbox) == 1 and b.outbox == [] and len(c.outbox) == 1
+
+
+# ---------- 하루 한 번 수집(낙찰·계약·개찰) 실패 경보 ----------
+
+
+async def _daily(db, source, mode, status, *, ago_h, error=None):
+    async with db.transaction() as s:
+        s.add(
+            CollectorRun(
+                source=source,
+                mode=mode,
+                window_from=NOW - timedelta(days=1),
+                window_to=NOW,
+                status=status,
+                error=error,
+                started_at=NOW - timedelta(hours=ago_h),
+            )
+        )
+
+
+async def test_check_daily_collector_failure_is_mailed_once_a_day(full_api, db, tmp_path):
+    await _run(db, status="ok", finished_ago_h=0.1)
+    await _daily(db, "openings", "incremental", "ok", ago_h=2)
+    await _daily(db, "openings", "backfill", "failed", ago_h=1, error="numeric field overflow")
+    code, mailer = await _check(full_api, tmp_path, alert_email="ops@corp.example")
+    assert code == 1
+    (mail,) = mailer.outbox
+    assert "개찰 결과" in mail.body and "과거" in mail.body
+    assert "numeric field overflow" in mail.body
+    # 하루 한 번 도는 수집이라 6시간마다 되풀이하지 않는다
+    full_api.clock.advance(hours=7)
+    await _run(db, status="ok", finished_ago_h=-7)
+    _, again = await _check(full_api, tmp_path, alert_email="ops@corp.example")
+    assert again.outbox == []
+
+
+async def test_check_daily_failure_clears_after_next_ok_run(full_api, db, tmp_path):
+    await _run(db, status="ok", finished_ago_h=0.1)
+    await _daily(db, "awards", "backfill", "failed", ago_h=25)
+    await _daily(db, "awards", "backfill", "ok", ago_h=1)
+    # 이미 할 일이 없어 새 기록이 안 생기는 백필의 옛 실패는 계속 울리지 않는다
+    await _daily(db, "contracts", "backfill", "failed", ago_h=24 * 5)
+    # 10분마다 도는 수집의 일시 실패는 collector_stale이 맡는다
+    await _daily(db, "status", "incremental", "failed", ago_h=0.1)
+    await _daily(db, "regular", "incremental", "failed", ago_h=0.1)
+    code, mailer = await _check(full_api, tmp_path, alert_email="ops@corp.example")
+    assert code == 0 and mailer.outbox == []
+
+
+async def test_check_daily_run_killed_midway_is_reported(full_api, db, tmp_path):
+    await _run(db, status="ok", finished_ago_h=0.1)
+    await _daily(db, "contracts", "backfill", "running", ago_h=5)  # 정상: 최대 20시간
+    code, _ = await _check(full_api, tmp_path, alert_email="ops@corp.example")
+    assert code == 0
+    await _daily(db, "awards", "incremental", "running", ago_h=21.5)
+    code, mailer = await _check(full_api, tmp_path, alert_email="ops@corp.example")
+    assert code == 1 and "낙찰" in mailer.outbox[0].body

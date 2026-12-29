@@ -5,11 +5,14 @@
 - 백필: 오래된 공고를 우리 낙찰 → 우리 분야·기관 → 나머지 순으로
 - 하루 몫(openings)을 다 쓰면 정상 종료, 낙찰 몫 예산과 따로 센다
 - 공고 하나의 G2B 오류는 건너뛰고, 연속 3번이면 멈춘다
+- 공고 하나의 저장 실패도 건너뛰고 수집 이력에 남긴다. 계속 실패하면 멈춘다
+- 예상 못 한 오류로 죽어도 수집 이력은 failed로 남는다(경보가 이 기록을 본다)
 """
 
 from datetime import timedelta
 
 import httpx
+import pytest
 from sqlalchemy import select
 
 from app.awards import openings
@@ -155,3 +158,57 @@ async def _more(deps):
             ],
             {},
         )
+
+
+def _bad(no):
+    """PostgreSQL이 거부하는 값(NUL 문자)이 든 개찰 항목."""
+    return opening_item(no, THEM, name="가\x00나")
+
+
+async def _last_run(deps):
+    async with deps.db.session() as s:
+        return await s.scalar(select(CollectorRun).order_by(CollectorRun.id.desc()).limit(1))
+
+
+async def test_notice_that_cannot_be_stored_is_skipped_and_noted(deps, fake_g2b):
+    await _awards(
+        deps,
+        [award_item(f"R26BK0000005{i}", NOW - timedelta(days=i + 1), bizno=THEM) for i in range(3)],
+    )
+    fake_g2b.add(
+        "opening_compt",
+        _bad("R26BK00000050"),
+        opening_item("R26BK00000051", THEM),
+        opening_item("R26BK00000052", THEM),
+    )
+    r = await openings.run(deps, "incremental")
+    assert (r.status, r.inserted, r.g2b_calls) == ("ok", 2, 3)
+    run = await _last_run(deps)
+    assert run.status == "ok" and "R26BK00000050" in run.error and "1건" in run.error
+
+
+async def test_many_store_failures_in_a_row_stop_as_failed(deps, fake_g2b, monkeypatch):
+    monkeypatch.setattr(openings, "MAX_STORE_ERRORS", 2)
+    nos = [f"R26BK0000006{i}" for i in range(4)]
+    await _awards(
+        deps, [award_item(no, NOW - timedelta(days=i + 1), bizno=THEM) for i, no in enumerate(nos)]
+    )
+    fake_g2b.add("opening_compt", *[_bad(no) for no in nos])
+    r = await openings.run(deps, "incremental")
+    assert (r.status, r.inserted, r.g2b_calls) == ("failed", 0, 2)
+
+
+async def test_unexpected_crash_leaves_failed_run_and_usage(deps, fake_g2b, monkeypatch):
+    await _awards(deps, [award_item("R26BK00000071", NOW - timedelta(days=1), bizno=THEM)])
+
+    async def boom(*_a):
+        raise RuntimeError("예상 못 한 오류")
+
+    monkeypatch.setattr(openings.participants, "store", boom)
+    with pytest.raises(RuntimeError):
+        await openings.run(deps, "incremental")
+    run = await _last_run(deps)
+    assert run.status == "failed" and run.finished_at is not None
+    assert "RuntimeError" in run.error and run.g2b_calls == 1
+    async with deps.db.session() as s:
+        assert await s.scalar(select(UsageLog.g2b_calls)) == 1

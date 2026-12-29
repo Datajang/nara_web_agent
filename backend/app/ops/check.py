@@ -2,7 +2,8 @@
 
     python -m app.ops.check --readyz-url http://127.0.0.1:8010/readyz
 
-기준 [가정]: 수집 2시간 넘게 성공 없음 / G2B 호출 예산 80% 초과 / 디스크 80% 초과 /
+기준 [가정]: 수집 2시간 넘게 성공 없음 / 하루 한 번 수집(낙찰·계약·개찰)의 마지막 실행 실패 /
+G2B 호출 예산 80% 초과 / 디스크 80% 초과 /
 /readyz 3회 연속 실패. 같은 경보는 ALERT_REPEAT_H 동안 다시 보내지 않고, 해소되면 지운다.
 경보가 하나라도 있으면 종료 코드 1(`systemctl --failed`에서도 보인다).
 """
@@ -25,17 +26,19 @@ import httpx
 from app.auth.mail import Mail, Mailer, build_mailer
 from app.deps import Deps
 from app.logging_setup import configure_logging
-from app.ops.status import collector_state, last_collector_ok
+from app.ops.status import DAILY_RUNS, collector_state, failed_daily_runs, last_collector_ok
 from app.usage.budget import DbCallBudget
 
 log = logging.getLogger(__name__)
 READYZ_FAILS = 3
+DAILY_REPEAT_H = 24  # 하루 한 번 도는 수집의 실패는 하루 한 번만 알린다
 
 
 @dataclass(frozen=True)
 class Alert:
     key: str
     message: str
+    repeat_h: float | None = None  # None이면 ALERT_REPEAT_H
 
 
 def disk_ratio(path: str) -> float:
@@ -72,6 +75,14 @@ async def evaluate(
                 "collector_stale",
                 f"수집이 {hours:.1f}시간째 성공하지 못했습니다"
                 f"(마지막 성공 {last_ok:%Y-%m-%d %H:%M} UTC).",
+            )
+        )
+    for source, mode, reason in await failed_daily_runs(deps):
+        alerts.append(
+            Alert(
+                f"daily:{source}:{mode}",
+                f"{DAILY_RUNS[source, mode]} 수집이 실패했습니다: {reason}",
+                repeat_h=DAILY_REPEAT_H,
             )
         )
     used = await DbCallBudget(deps.db, st.g2b_daily_call_budget).used_today()
@@ -124,11 +135,12 @@ async def run_check(
     sent: dict[str, str] = {
         k: v for k, v in state.get("sent", {}).items() if k in {a.key for a in alerts}
     }  # 해소된 경보는 지워서 다음에 다시 울리게 한다
-    repeat = timedelta(hours=st.alert_repeat_h)
     due = [
         a
         for a in alerts
-        if a.key not in sent or now - datetime.fromisoformat(sent[a.key]) >= repeat
+        if a.key not in sent
+        or now - datetime.fromisoformat(sent[a.key])
+        >= timedelta(hours=st.alert_repeat_h if a.repeat_h is None else a.repeat_h)
     ]
     for a in alerts:
         log.warning("alert %s: %s", a.key, a.message, extra={"event": "alert"})

@@ -13,3 +13,10 @@ PYSEC-2026-2574  # langgraph-checkpoint: 캐시 계층 RCE(CachePolicy) — 미�
 PYSEC-2026-2194  # langgraph-sdk: 식별자 경로 삽입 — 미사용
 PYSEC-2026-2575  # langgraph-sdk: 식별자 경로 삽입 — 미사용
 PYSEC-2026-4240  # langgraph-sdk: 인가 데코레이터 actions 적용 오류 — 미사용
+# 2026-12-29 추가: 최신판에도 수정이 없다(orjson 3.13.0, pillow 13.0.0). 둘 다 langchain-teddynote가 끌고 온다.
+# 수정판이 나와도 CI가 알려 주지 않으므로 의존성을 올릴 때 확인하고 지운다.
+PYSEC-2026-4403  # orjson: loads 키 해시 충돌로 값이 바뀜 — 앱에서 미사용(LangSmith 추적만 사용, 켜지 않음)
+PYSEC-2026-4404  # orjson: dumps 목록 직렬화 버퍼 넘침 — 위와 같음
+PYSEC-2026-4405  # orjson: 해제된 memoryview 읽기 — 위와 같음
+PYSEC-2026-4406  # orjson: dumps 중첩 배열 버퍼 넘침 — 위와 같음
+CVE-2026-137940  # pillow: ImageMath 정수 나눗셈으로 프로세스 종료 — ImageMath 미사용

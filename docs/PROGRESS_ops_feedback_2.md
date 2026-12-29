@@ -22,3 +22,6 @@
 - 수집기가 예외로 죽으면 `collector_runs`가 running으로 남던 것 → failed와 사유, 호출 수를 남김.
 - 경보 추가: 하루 한 번 수집(낙찰·계약·개찰)의 마지막 실행 실패·중단(`daily:<소스>:<모드>`, 24시간에 한 번).
 - 다시 받기 결과(11-25): 낙찰 2,797건 보충 완료. 계약은 87,872건 보충 뒤 예산 소진으로 2025-11-12 이전이 남음.
+- CI audit가 rc27부터 실패하던 것 정리: dompurify 3.5.2, pypdf 7.4.2(첨부 PDF 추출에 씀), filelock·docutils 수정판.
+  수정판이 없는 orjson 4건·pillow 1건은 미사용이라 `backend/security/pip-audit-accepted.txt`에 수용(사용자 승인).
+  rc28은 pypdf 수정이 없어 건너뛰고 rc29로 배포.

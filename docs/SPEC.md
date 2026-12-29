@@ -1221,7 +1221,7 @@ R1(회원가입)과 내부 서비스에 필요한 보안 수준을 정합니다.
 | 속도 제한 | §6.1 표 |
 | 비밀 관리 | `.env`는 권한 600이고 git 제외. GCP Secret Manager 사용은 선택 \[제안\] |
 | 로그 | 비밀번호·토큰·`NARA_API_KEY`·`NARA_PRESPEC_API_KEY`는 마스킹. 프로필·질문 본문은 로그에 남기지 않고 길이만 기록 |
-| 의존성 | CI에서 `pip-audit`와 `npm audit`, Dependabot 켜기. pip-audit는 수용 목록(`backend/security/pip-audit-accepted.txt`: HWPLoader 때문에 올릴 수 없는 langchain 계열의 미사용 기능) 밖의 취약점이 있으면 실패 \[결정: P4\] |
+| 의존성 | CI에서 `pip-audit`와 `npm audit`, Dependabot 켜기. pip-audit는 수용 목록(`backend/security/pip-audit-accepted.txt`: HWPLoader 때문에 올릴 수 없는 langchain 계열과, 수정판이 없는 orjson·pillow의 미사용 기능) 밖의 취약점이 있으면 실패 \[결정: P4\] |
 | LLM 데이터 | 기본 구성(자체 vLLM)은 프로필·질문이 외부로 나가지 않음. 외부 API(§8.2)를 쓰려면 별도 승인 후 `LLM_PROFILE`로 전환 |
 | 백업 | DB 덤프는 암호화하여 보관 (§11) |
 

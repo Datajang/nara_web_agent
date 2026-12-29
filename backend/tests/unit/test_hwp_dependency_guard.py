@@ -36,6 +36,22 @@ def test_app_uses_langchain_only_through_hwp_loader():
     }
 
 
+def test_app_does_not_reach_accepted_orjson_and_pillow_features():
+    """수정판이 없어 수용한 orjson·pillow(ImageMath) 취약점 (2026-12-29).
+
+    둘 다 teddynote가 끌고 온다. orjson은 LangSmith 추적만 쓴다. 앱이 직접 쓰거나 추적을 켜면
+    다시 검토한다.
+    """
+    used = re.compile(
+        r"^\s*(?:from|import)\s+(?:orjson|PIL|langsmith)\b|ORJSONResponse|ImageMath"
+        r"|LANGSMITH_|LANGCHAIN_TRACING",
+        re.MULTILINE,
+    )
+    files = [*(BACKEND / "app").rglob("*.py")]
+    files += [p for p in (BACKEND.parent / "deploy").rglob("*") if p.is_file()]
+    assert [str(p) for p in files if used.search(p.read_text(errors="ignore"))] == []
+
+
 def test_accepted_vulns_each_have_package_and_reason():
     rows = [
         line.split("#", 1)
@@ -46,4 +62,4 @@ def test_accepted_vulns_each_have_package_and_reason():
     for row in rows:
         assert len(row) == 2 and row[1].strip(), row  # ID  # 패키지: 이유
         assert re.fullmatch(r"(PYSEC|GHSA|CVE)-[\w-]+", row[0].strip()), row
-        assert row[1].strip().startswith(("langchain", "langgraph")), row
+        assert row[1].strip().startswith(("langchain", "langgraph", "orjson", "pillow")), row

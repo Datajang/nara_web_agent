@@ -14,7 +14,7 @@
 | 속도 제한 | ✅ | §6.1 표 (`test_rate_limit_api.py`). nginx 뒤 IP는 XFF 마지막 값(127.0.0.1에서만) | — |
 | 비밀 관리 | ✅ | `.env`·`backend/.env` git 제외, 운영 `/etc/nara/*.env`는 root:nara 0640 | `ls -l /etc/nara` |
 | 로그 | ✅ | 서비스키·비밀번호·토큰·JWT 마스킹, JSON 로그에 쿼리스트링·이메일·본문 없음(테스트), e2e 로그 실측 0건 | `journalctl -u nara-api | grep -ci servicekey=` 가 0 |
-| 의존성 | ✅ | CI `audit` 잡(실패 시 병합 불가) + Dependabot. npm 운영 0건. pip-audit는 수용 목록 11개(langchain 계열, HWPLoader 때문에 올릴 수 없고 미사용 기능) 외 0건 — `backend/security/pip-audit-accepted.txt`, `test_hwp_dependency_guard.py` | — |
+| 의존성 | ✅ | CI `audit` 잡(실패 시 병합 불가) + Dependabot. npm 운영 0건. pip-audit는 수용 목록 16개(langchain 계열 11개: HWPLoader 때문에 올릴 수 없고 미사용, orjson 4·pillow 1개: 수정판이 없고 미사용, 2026-12-29) 외 0건 — `backend/security/pip-audit-accepted.txt`, `test_hwp_dependency_guard.py` | — |
 | LLM 데이터 | ✅ | 자체 vLLM만(`LLM_BASE_URL`=127.0.0.1:8011), 외부 LLM 경로 없음 | — |
 | 백업 | ✅ | `pg_dump -Fc | age -R 공개키`, 파일 0600, 개인키는 서버 밖 (`test_deploy_scripts.py`) | 복원 리허설 1회(RUNBOOK) |
 | 네트워크 | 서버 | API·vLLM·PG16은 127.0.0.1만 바인드(유닛·설정 테스트). 외부 공개는 nginx 80·443뿐이고, 가입은 관리자 승인 필수(허용 도메인 미설정) | GCP 방화벽 80·443만(INSTALL §6), SSH는 IAP. **시스템 PG13이 0.0.0.0:5432에 열려 있음** — v2와 무관하지만 점검 권장 |

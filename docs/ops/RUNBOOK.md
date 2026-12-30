@@ -40,6 +40,8 @@ P11 배포(0010) 뒤 같은 timer가 계약정보(공동수급, source=contracts
 `G2B_CONTRACTS_BACKFILL_CALLS`(기본 100)회까지(5년이면 약 3달). 나머지 낙찰 몫은 공고 '경쟁 구도'의 개찰 결과 조회에 쓰인다.
 P12(0011) 뒤에는 개찰 결과(우리 투찰 결과, source=openings)도 받는다: 낙찰 몫과 따로 `G2B_OPENINGS_DAILY_BUDGET`(기본 300),
 최근 14일 낙찰 공고 먼저, 남는 호출로 과거. 관리자 화면 수집 이력에서 source=openings로 확인.
+공고 3건이 연속 실패하면 G2B 장애로 보고 1·3·5·10·10분(실행당 합 29분)을 기다리며 다시 하고, 그래도 안 되면 failed(경보 메일). 다음 날 이어 받는다.
+타이머는 매일 04:30 KST. 서버 시계가 UTC라 `list-timers`에는 전날 19:30 UTC로 보인다.
 
 ## 낙찰·계약 다시 받기 (빠진 행 채우기, 커버리지 그대로, `docs/decisions/2026-11-25-awards-paging.md`)
 `sudo -u nara env NARA_ENV_FILE=/etc/nara/nara.env /opt/nara/venv/bin/python -m app.collector refetch --source awards --from 2017-04-13 --to <오늘>`

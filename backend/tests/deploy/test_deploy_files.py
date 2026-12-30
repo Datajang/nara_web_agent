@@ -149,6 +149,24 @@ def test_vllm_unit_matches_measured_flags():
     assert int(one(u, "Service", "TimeoutStartSec")) >= 600
 
 
+@pytest.mark.parametrize("name", TIMERS)
+def test_timers_with_a_clock_hour_name_korean_time(name):
+    """서버 시계가 UTC라 시간대를 안 적으면 9시간 밀린다(2026-12-30: 업무시간에 1시간 간격)."""
+    for cal in unit(name)["Timer"]["OnCalendar"]:
+        every_hour = cal.startswith("*:")
+        assert every_hour or cal.endswith(" Asia/Seoul"), cal
+
+
+def test_collector_schedules_are_working_hours_and_dawn_in_korea():
+    assert unit("nara-collector.timer")["Timer"]["OnCalendar"] == [
+        "Mon..Fri *-*-* 07..19:00/10 Asia/Seoul",
+        "Mon..Fri *-*-* 20..23,00..06:00 Asia/Seoul",
+        "Sat,Sun *-*-* *:00 Asia/Seoul",
+    ]
+    awards = unit("nara-collector-awards.timer")
+    assert one(awards, "Timer", "OnCalendar") == "*-*-* 04:30 Asia/Seoul"
+
+
 def test_collector_and_backup_and_alert_schedules():
     collector = unit("nara-collector.timer")
     assert one(collector, "Timer", "RandomizedDelaySec") == "60"

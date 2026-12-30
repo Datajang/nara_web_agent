@@ -279,7 +279,7 @@ v1 `g2b_api.py`의 엔드포인트·요청 파라미터·응답 필드 매핑을
 
 | 모드 | 실행 시점 | 수집 창 | 동작 |
 | --- | --- | --- | --- |
-| `incremental` | systemd timer. 평일 07\~20시 10분 간격, 그 외 1시간 간격 \[가정\] | `covered_to` 30분 전부터 현재까지 | 신규·변경 upsert 후 `covered_to`를 현재로 이동 |
+| `incremental` | systemd timer. 평일 07\~20시 10분 간격, 그 외 1시간 간격(한국 시간, 유닛에 `Asia/Seoul`을 적음) \[가정\] | `covered_to` 30분 전부터 현재까지 | 신규·변경 upsert 후 `covered_to`를 현재로 이동 |
 | `backfill` | 최초 1회, 수동 CLI `python -m app.collector backfill --days 90` \[가정\] | 최신에서 과거로 1일 단위 | `covered_from`을 과거로 확장. 중단 후 재개 가능 |
 | `fill` | 검색 창이 커버리지 밖일 때 요청 중 즉시 | 요청 창에서 커버 범위를 뺀 구간 | 실시간 보충. 상한 있음 |
 
@@ -1614,7 +1614,7 @@ WantedBy=multi-user.target
 ```
 
 - `--workers 1`로 시작합니다. §5의 단일 비행(advisory lock)은 DB 기반이라 워커를 늘려도 안전하지만, §6.1의 in-process 속도 제한은 워커마다 따로 세므로 1개로 고정합니다. \[가정\]
-- **nara-collector.service** (oneshot)는 `python -m app.collector incremental`을 실행하고, **nara-collector.timer**가 §5.3의 주기로 호출합니다. §5.3 주기(평일 07\~19시 10분, 그 외 1시간) \[결정: P1\], `Persistent=true`, `RandomizedDelaySec=60`.
+- **nara-collector.service** (oneshot)는 `python -m app.collector incremental`을 실행하고, **nara-collector.timer**가 §5.3의 주기로 호출합니다. §5.3 주기(평일 07\~19시 10분, 그 외 1시간, 한국 시간) \[결정: P1\], `Persistent=true`, `RandomizedDelaySec=60`.
 - 최초 1회와 장애 복구 때는 `python -m app.collector backfill --days 90`을 수동 실행합니다. `COLLECTOR_BACKFILL_DAYS` 기본값과 맞춥니다.
 - **nara-backup.service/timer**는 매일 03:30 KST에 §11.5의 백업 스크립트를 실행합니다. **nara-alert.service/timer**는 10분마다 `python -m app.ops.check`로 §11.7 경보를 점검합니다 \[결정: P4\].
 

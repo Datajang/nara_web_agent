@@ -1,11 +1,12 @@
-# SPEC §5.3 [가정]: 평일 07~20시 10분 간격, 그 외 1시간 간격
+# SPEC §5.3: 평일 07~20시 10분 간격, 그 외 1시간 간격 (한국 시간).
+# 서버 시계가 UTC라 시간대를 꼭 적는다(빠져 있어 2026-12-30까지 9시간 밀려 돌았다)
 [Unit]
 Description=nara collector schedule
 
 [Timer]
-OnCalendar=Mon..Fri *-*-* 07..19:00/10
-OnCalendar=Mon..Fri *-*-* 20..23,00..06:00
-OnCalendar=Sat,Sun *-*-* *:00
+OnCalendar=Mon..Fri *-*-* 07..19:00/10 Asia/Seoul
+OnCalendar=Mon..Fri *-*-* 20..23,00..06:00 Asia/Seoul
+OnCalendar=Sat,Sun *-*-* *:00 Asia/Seoul
 Persistent=true
 RandomizedDelaySec=60
 

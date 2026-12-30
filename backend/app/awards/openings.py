@@ -12,13 +12,15 @@
 - 예산은 낙찰 몫과 따로 'openings'(G2B_OPENINGS_DAILY_BUDGET). 몫을 다 쓰면 정상 종료(status ok)하고
   다음 날 이어 받는다. 불러온 공고는 bid_participant_fetches에 표시해 다시 부르지 않는다
   (화면 온디맨드와 공유)
-- 공고 하나가 G2B 오류면 건너뛰고(다음 실행에서 다시) 연속 MAX_ERRORS번이면 멈춘다(failed)
+- 공고 하나가 G2B 오류면 건너뛰고(다음 실행에서 다시) 연속 MAX_ERRORS번이면 G2B 장애로 보고
+  OUTAGE_WAITS만큼 기다렸다 그 공고부터 다시 한다. 대기를 다 쓰면 멈춘다(failed)
 - 공고 하나가 저장되지 않아도 건너뛰고 수집 이력에 남긴다. 연속 MAX_STORE_ERRORS번이면 멈춘다
 """
 
 from __future__ import annotations
 
 import logging
+from collections import deque
 from datetime import datetime, timedelta
 
 from sqlalchemy import and_, case, exists, func, or_, select
@@ -34,6 +36,8 @@ log = logging.getLogger(__name__)
 SOURCE = OPENINGS_SOURCE
 RECENT = timedelta(days=14)
 MAX_ERRORS = 3
+# 장애 때 기다리는 초(합 29분). 실행 한 번의 총량이라 끊겼다 붙었다 해도 실행이 끝없이 늘지 않는다
+OUTAGE_WAITS = (60, 180, 300, 600, 600)
 MAX_STORE_ERRORS = 20  # 값이 이상한 공고 몇 개에는 막히지 않고, DB 장애면 곧 멈춘다
 Picked = tuple[str, str, datetime]  # (공고번호, 차수, 등록일시)
 
@@ -97,10 +101,14 @@ async def run(deps: Deps, mode: str) -> RunResult:
         await s.flush()
         run_id = run_row.id
     errors = store_errors = 0
+    waits = iter(OUTAGE_WAITS)
+    queue = deque(todo)
     skipped: list[str] = []
     with count_calls() as calls:
         try:
-            for no, ord_, _reg in todo:
+            while queue:
+                picked = queue.popleft()
+                no, ord_, _reg = picked
                 try:
                     items = await g2b.opening_results(no, ord_, source=SOURCE)
                 except G2BBudgetExceeded as e:
@@ -110,9 +118,15 @@ async def run(deps: Deps, mode: str) -> RunResult:
                 except G2BError as e:
                     errors += 1
                     log.warning("개찰 결과 수집 실패 %s: %s", no, g2b.mask(str(e)))
-                    if errors >= MAX_ERRORS:
+                    if errors < MAX_ERRORS:
+                        continue
+                    wait = next(waits, None)
+                    if wait is None:
                         result.status, result.error = "failed", g2b.mask(str(e))
                         break
+                    log.warning("G2B 장애로 보고 %d초 뒤 %s부터 다시 받음", wait, no)
+                    queue.appendleft(picked)
+                    await g2b.sleep(wait)
                     continue
                 errors = 0
                 try:
